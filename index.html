@@ -175,7 +175,7 @@
           <figcaption>CPU scheduler 會在三種時機重新挑選：目前的 task 自己進入 sleep，CPU 空了出來；每 1ms 一次的 tick，檢查目前的 task 是否已經用完該分到的時間；有 task 被喚醒（或剛建立），判斷是否要讓它搶占（preempt）目前的 task。</figcaption>
         </figure>
         <p>那麼該挑誰呢？這取決於 task 需要什麼。像播放音樂、文字編輯器這類 interactive 的 task，平常大多在 sleep，每次醒來只用一點點 CPU，但必須馬上得到執行，否則就會聽到斷音、看到畫面卡頓，因此它們在意的是<b>延遲</b>（latency）。相對地，編譯這類 CPU-bound 的 task 永遠有事可做，晚個幾毫秒執行並無所謂，它們在意的是一段時間下來是否拿到<b>公平</b>的 CPU 份額。</p>
-        <p>麻煩的是，這兩種需求會互相拉扯：讓音樂播放器插隊固然降低了延遲，但它插隊所用的時間，其實是從編譯 task 那裡拿走的。接下來幾章先把「公平」定義清楚，再看各代 CPU scheduler 怎麼回答：O(1) 用優先權加時間片，從行為猜誰需要快速回應；CFS 和 EEVDF 先保證公平，再在公平之上處理延遲。</p>
+        <p>麻煩的是，這兩種需求會互相拉扯：讓音樂播放器插隊固然降低了延遲，但它插隊所用的時間，其實是從編譯 task 那裡拿走的。各代 CPU scheduler 的回答不同：O(1) 用優先權加時間片，從行為猜誰需要快速回應；CFS 和 EEVDF 先保證公平，再在公平之上處理延遲。</p>
         <template lang="en">
         <p>The system has a single CPU and several tasks (running programs; we call them tasks throughout). At any moment only one task can run on the CPU, and the others that want to run wait in line on the runqueue. Some tasks are waiting for keyboard input, the disk or a timer; they are asleep and do not need the CPU for now.</p>
         <figure class="dg">
@@ -203,7 +203,7 @@
           <figcaption>The CPU scheduler picks again at three moments: when the current task goes to sleep and the CPU becomes free; at the tick, once every 1ms, to check whether the current task has used up the time it should get; and when a task wakes up (or is created), to decide whether it should preempt the current task.</figcaption>
         </figure>
         <p>So whom should it pick? That depends on what the tasks need. Interactive tasks such as a music player or a text editor spend most of their time asleep and use only a little CPU each time they wake, but they must run right away, or you hear the audio drop out and see the screen stall. What they care about is <b>latency</b>. CPU-bound tasks such as a compiler, on the other hand, always have work to do; running a few milliseconds later does not matter to them. What they care about is whether, over a stretch of time, they get a <b>fair</b> share of the CPU.</p>
-        <p>The trouble is that the two needs pull against each other: letting the music player jump the queue does lower its latency, but the time it spends doing so is taken from the compiler. The next few chapters first pin down what "fair" means, then look at how each generation of CPU scheduler answers the question. O(1) uses priorities plus time slices and guesses from behaviour who needs a fast response; CFS and EEVDF guarantee fairness first and handle latency on top of it.</p>
+        <p>The trouble is that the two needs pull against each other: letting the music player jump the queue does lower its latency, but the time it spends doing so is taken from the compiler. Each generation of CPU scheduler answers this differently. O(1) uses priorities plus time slices and guesses from behaviour who needs a fast response; CFS and EEVDF guarantee fairness first and handle latency on top of it.</p>
         </template>
       </article>
 
@@ -774,7 +774,7 @@
             <tr><td><code>LAST_BUDDY</code></td><td>搶占後優先讓剛被換下的 task 回來，為了 cache 區域性</td><td>移除（<code>NEXT_BUDDY</code> 留著，預設關閉）</td></tr>
           </tbody>
         </table>
-        <p>每條規則各有道理，但補償送多少、門檻設多大都是調出來的經驗值，彼此還會互相影響。光是喚醒補償，就從 v2.6.24 的 20ms 變到 v6.5 的 <span class="tex">6\,\text{ms} \times \tfrac{1}{2} = 3\,\text{ms}</span>（單核時）。補償也不看 task 睡前是被欠還是多拿：情境 2 跑 1 秒，CFS v2.6.24 下 editor 相對 GPS 的 lag 累積到 <span data-sim="interactive cfs-v2.6.24 @1s editor.lag">−74.4ms</span>。最後合併的 commit「sched/fair: Commit to EEVDF」只有兩句說明：</p>
+        <p>每條規則各有道理，但補償送多少、門檻設多大都是調出來的經驗值，而且彼此牽動：補償放多大，決定醒來的 task 能不能越過搶占的門檻（<a class="chref" data-ref="preempt"></a>）。光是喚醒補償，就從 v2.6.24 的 20ms 變到 v6.5 的 <span class="tex">6\,\text{ms} \times \tfrac{1}{2} = 3\,\text{ms}</span>（單核時）。補償也不看 task 睡前是被欠還是多拿：情境 2 跑 1 秒，CFS v2.6.24 下 editor 相對 GPS 的 lag 累積到 <span data-sim="interactive cfs-v2.6.24 @1s editor.lag">−74.4ms</span>。最後合併的 commit「sched/fair: Commit to EEVDF」只有兩句說明：</p>
         <blockquote>EEVDF is a better defined scheduling policy, as a result it has less heuristics/tunables. There is no compelling reason to keep CFS around.</blockquote>
 
         <h2>介面：從 latency-nice 到 slice</h2>
@@ -836,7 +836,7 @@
             <tr><td><code>LAST_BUDDY</code></td><td>After a preemption, prefer letting the task just switched out come back, for cache locality</td><td>Removed (<code>NEXT_BUDDY</code> stays, off by default)</td></tr>
           </tbody>
         </table>
-        <p>Each rule has its reasons, but how big the bonus is and where the thresholds sit are tuned empirical values that interact with each other. The wakeup bonus alone went from 20ms in v2.6.24 to <span class="tex">6\,\text{ms} \times \tfrac{1}{2} = 3\,\text{ms}</span> in v6.5 (on a single core). The bonus also ignores whether the task was owed or had taken extra before sleeping: in 1 second of scenario 2 under CFS v2.6.24, the editor's lag relative to GPS accumulates to <span data-sim="interactive cfs-v2.6.24 @1s editor.lag">−74.4ms</span>. The commit finally merged, "sched/fair: Commit to EEVDF", explains itself in two sentences:</p>
+        <p>Each rule has its reasons, but how big the bonus is and where the thresholds sit are tuned empirical values, and they depend on each other: the size of the bonus decides whether a waking task clears the preemption threshold (<a class="chref" data-ref="preempt"></a>). The wakeup bonus alone went from 20ms in v2.6.24 to <span class="tex">6\,\text{ms} \times \tfrac{1}{2} = 3\,\text{ms}</span> in v6.5 (on a single core). The bonus also ignores whether the task was owed or had taken extra before sleeping: in 1 second of scenario 2 under CFS v2.6.24, the editor's lag relative to GPS accumulates to <span data-sim="interactive cfs-v2.6.24 @1s editor.lag">−74.4ms</span>. The commit finally merged, "sched/fair: Commit to EEVDF", explains itself in two sentences:</p>
         <blockquote>EEVDF is a better defined scheduling policy, as a result it has less heuristics/tunables. There is no compelling reason to keep CFS around.</blockquote>
 
         <h2>The interface: from latency-nice to slice</h2>
@@ -1053,7 +1053,7 @@
       </article>
 
       <article class="card explain chapter" data-ch="preempt" data-title="什麼時候換人：preemption" data-q="醒來的 task 可以插隊嗎？" data-title-en="When to switch: preemption" data-q-en="Can a task that wakes up jump the queue?">
-        <p>前面談的都是「挑誰」，另一個同樣重要的問題是「什麼時候挑」。回到<a class="chref" data-ref="problem"></a>的狀態圖，task 離開 CPU 有兩種方式：自己去睡，或是被換下。只在第一種情況才重新挑選的 CPU scheduler 稱為 non-preemptive，一個不睡覺的 CPU-bound task 拿到 CPU 後就不會交出來。允許把 CPU 從正在執行的 task 手上拿走的，稱為 preemptive。</p>
+        <p>前面談的都是「挑誰」，另一個問題是「什麼時候挑」。回到<a class="chref" data-ref="problem"></a>的狀態圖，task 離開 CPU 有兩種方式：自己去睡，或是被換下。只在第一種情況才重新挑選的 CPU scheduler 稱為 non-preemptive，一個不睡覺的 CPU-bound task 拿到 CPU 後就不會交出來。允許把 CPU 從正在執行的 task 手上拿走的，稱為 preemptive。</p>
         <p>Linux 的 CPU scheduler 是 preemptive 的，搶占發生在兩個時機：</p>
         <table class="mini eq-ex">
           <thead><tr><th>時機</th><th>CFS v2.6.24</th><th>EEVDF v6.6</th></tr></thead>
@@ -1092,7 +1092,7 @@
         <p>A 的 deadline 能比 B 早，是因為它睡前被欠了不少。slice 一樣長時這很少發生，所以在模擬頁關掉 <code>RUN_TO_PARITY</code>，結果幾乎不變（context switch <span data-sim="latency eevdf-v6.6 switches">1881</span> → <span data-sim="latency eevdf-v6.6 -RUN_TO_PARITY switches">1871</span>，audio 的平均延遲差不到 1µs）。會被這層保護擋住的，主要是 slice 比 curr 短的 task。所以 v6.12 讓 task 自訂 slice 時，順便加了 <code>PREEMPT_SHORT</code>，讓這種 task 可以取消 curr 的保護（<a class="chref" data-ref="slice"></a>）。</p>
         <p class="fine">這裡的搶占不是 kernel preemption（<code>CONFIG_PREEMPT</code>，執行 kernel 程式碼途中能不能被換下），本站不涉及那一層。</p>
         <template lang="en">
-        <p>So far the question has been "whom to pick". An equally important question is "when to pick". Going back to the state diagram in <a class="chref" data-ref="problem"></a>, a task leaves the CPU in one of two ways: it goes to sleep by itself, or it is switched out. A CPU scheduler that picks again only in the first case is called non-preemptive: a CPU-bound task that never sleeps, once it has the CPU, never gives it up. One that may take the CPU away from the running task is called preemptive.</p>
+        <p>So far the question has been "whom to pick". The other question is "when to pick". Going back to the state diagram in <a class="chref" data-ref="problem"></a>, a task leaves the CPU in one of two ways: it goes to sleep by itself, or it is switched out. A CPU scheduler that picks again only in the first case is called non-preemptive: a CPU-bound task that never sleeps, once it has the CPU, never gives it up. One that may take the CPU away from the running task is called preemptive.</p>
         <p>The Linux CPU scheduler is preemptive, and preemption happens at two moments:</p>
         <table class="mini eq-ex">
           <thead><tr><th>Moment</th><th>CFS v2.6.24</th><th>EEVDF v6.6</th></tr></thead>
@@ -1169,7 +1169,7 @@
 
         <h2>代價：睡著時還的債，是誰付的</h2>
         <p>三樣都有時，audio 拿到 <span data-sim="latency eevdf-v6.12-slice audio.share">6.15%</span> 的 CPU，正好是它每個週期的全部需求 <span class="tex">0.31 / (0.31 + 4.73)</span>，比公平的份 <span data-sim="latency gps audio.share">5.49%</span> 多；多出來的來自 cc1、cc2，各少約 0.3 個百分點。</p>
-        <p>因為「睡著時還債」只是帳面上的。audio 留在 runqueue 上的那段時間，CPU 照樣全給 cc1、cc2 跑，它們並沒有因此多拿到什麼，只是 audio 的帳被改成了 0。用<a class="chref" data-ref="lag"></a>的 GPS（睡覺時 lag 不動）來看，audio 每個週期都被免掉約 0.21ms 的欠帳，模擬頁的 lag 圖上，它的線會一路往下。</p>
+        <p>audio 能多拿，是因為「睡著時還債」只是帳面上的。audio 留在 runqueue 上的那段時間，CPU 照樣全給 cc1、cc2 跑，它們並沒有因此多拿到什麼，只是 audio 的帳被改成了 0。用<a class="chref" data-ref="lag"></a>的 GPS（睡覺時 lag 不動）來看，audio 每個週期都被免掉約 0.21ms 的欠帳，模擬頁的 lag 圖上，它的線會一路往下。</p>
         <p>這和 CFS 的喚醒補償（<a class="chref" data-ref="cfs"></a>）結果相近，CFS 下 audio 也拿到 <span data-sim="latency cfs-v2.6.24 audio.share">6.06%</span>，差別在規則。CFS 不管睡前的帳，醒來一律往左放一段；v6.12 只原諒負的 lag，而且是在 task 真正睡著、別人用得到 CPU 的時候才原諒。延遲靠 task 自己宣告的 slice 換到，不再靠 CPU scheduler 猜。<a class="chref" data-ref="tradeoff"></a>會把這幾種做法放在一起，看延遲、公平、切換次數之間的取捨。<a href="#/sim/latency">到模擬頁看情境 4 →</a></p>
         <details class="deep">
           <summary>深入：被延後的 task 還在拉 V</summary>
@@ -1212,7 +1212,7 @@
 
         <h2>The price: who pays the debt paid off while asleep</h2>
         <p>With all three, audio gets <span data-sim="latency eevdf-v6.12-slice audio.share">6.15%</span> of the CPU, exactly its full demand per period <span class="tex">0.31 / (0.31 + 4.73)</span>, and more than its fair share of <span data-sim="latency gps audio.share">5.49%</span>; the extra comes from cc1 and cc2, about 0.3 percentage points less each.</p>
-        <p>The reason is that "paying off the debt while asleep" happens only on paper. While audio stays on the runqueue, the CPU still goes entirely to cc1 and cc2; they gain nothing from it, audio's books are just set to 0. Measured against the GPS of <a class="chref" data-ref="lag"></a> (lag frozen during sleep), audio is let off about 0.21ms of debt every period, and on the Simulate page its lag line keeps going down.</p>
+        <p>audio can take more because "paying off the debt while asleep" happens only on paper. While audio stays on the runqueue, the CPU still goes entirely to cc1 and cc2; they gain nothing from it, audio's books are just set to 0. Measured against the GPS of <a class="chref" data-ref="lag"></a> (lag frozen during sleep), audio is let off about 0.21ms of debt every period, and on the Simulate page its lag line keeps going down.</p>
         <p>The result is close to that of the CFS wakeup bonus (<a class="chref" data-ref="cfs"></a>), under which audio also gets <span data-sim="latency cfs-v2.6.24 audio.share">6.06%</span>; the difference is in the rule. CFS ignores the books from before the sleep and always places a waking task some way to the left; v6.12 forgives only negative lag, and only while the task is really asleep and the others can use the CPU. Latency is bought with the slice the task declares itself, not with the CPU scheduler's guesses. <a class="chref" data-ref="tradeoff"></a> puts these approaches side by side to look at the trade-off between latency, fairness and the number of switches. <a href="#/sim/latency">See scenario 4 on the Simulate page →</a></p>
         <details class="deep">
           <summary>Deeper: a delayed task still pulls on V</summary>
@@ -1310,7 +1310,7 @@
         <p>v6.12 同時合併了 sched_ext（extensible scheduler class）。sched_ext 本身不帶排程演算法，它提供一個介面：使用者用 BPF 寫一組 callback，實作 <code>struct sched_ext_ops</code>，在系統執行中載入，就能接手 <code>SCHED_NORMAL</code>、<code>SCHED_BATCH</code>、<code>SCHED_IDLE</code> 與 <code>SCHED_EXT</code> 的 task；設了 <code>SCX_OPS_SWITCH_PARTIAL</code> 時只接手 <code>SCHED_EXT</code> 的。唯一必填的欄位是 <code>ops.name</code>，其他 callback 都可以省略。</p>
         <p>BPF 排程器和 kernel 之間用 dispatch queue（DSQ）溝通。每顆 CPU 有一個 local DSQ（<code>SCX_DSQ_LOCAL</code>），另外有一個全域的 <code>SCX_DSQ_GLOBAL</code>。task 醒來時先呼叫 <code>ops.select_cpu()</code> 挑 CPU，再呼叫 <code>ops.enqueue()</code>，BPF 程式可以直接把它放進某個 DSQ，也可以先留在自己的資料結構裡。CPU 要找下一個 task 時，先看自己的 local DSQ，再看 global DSQ，都空了才呼叫 <code>ops.dispatch()</code> 補貨。DSQ 預設是 FIFO，改用 <code>scx_bpf_dispatch_vtime()</code> 放進自訂的 DSQ，就成了照 vtime 排序的優先佇列，前面幾章的 vruntime 與 deadline 都能在 BPF 裡重新實作。</p>
         <p>為了不讓一個寫錯的 BPF 程式拖垮系統，kernel 留了退路：BPF 排程器出錯、有 runnable task 太久沒被排到（watchdog，<code>ops.timeout_ms</code> 沒設定時是 30 秒），或使用者按下 SysRq-S，都會中止 BPF 排程器，所有 task 回到內建的 fair class（文件裡仍稱為 CFS，v6.12 實際上是 EEVDF）。文件也寫明 sched_ext 提供給 BPF 的介面沒有穩定性保證，可能隨版本改變。</p>
-        <p>演進走到這裡，問題從「哪一個演算法最好」變成「讓每個系統換上適合自己的演算法」。本站不實作 sched_ext：它的用武之地在多核、cgroup 與特定的 workload，正好是本站刻意略過的範圍。</p>
+        <p>本站不實作 sched_ext：它的用武之地在多核、cgroup 與特定的 workload，正好是本站刻意略過的範圍。</p>
         <p class="fine">sched_ext 的出處：v6.12 的 <code>Documentation/scheduler/sched-ext.rst</code>，watchdog 的預設值見 <code>kernel/sched/ext.c</code> 的 <code>SCX_WATCHDOG_MAX_TIMEOUT</code>（30 × HZ）。</p>
         <template lang="en">
         <p>The question at the start of <a class="chref" data-ref="problem"></a> was: with only one CPU, who should run first? Taken apart, it is really two questions: how much each task should get in the long run (fairness), and how soon it gets its turn after waking (latency).</p>
@@ -1341,7 +1341,7 @@
         <p>v6.12 also merged sched_ext (the extensible scheduler class). sched_ext carries no scheduling algorithm of its own; it provides an interface: users write a set of callbacks in BPF implementing <code>struct sched_ext_ops</code>, load it while the system is running, and it takes over tasks of <code>SCHED_NORMAL</code>, <code>SCHED_BATCH</code>, <code>SCHED_IDLE</code> and <code>SCHED_EXT</code>; with <code>SCX_OPS_SWITCH_PARTIAL</code> set it takes over only the <code>SCHED_EXT</code> ones. The only required field is <code>ops.name</code>; all other callbacks can be left out.</p>
         <p>The BPF scheduler and the kernel communicate through dispatch queues (DSQs). Each CPU has a local DSQ (<code>SCX_DSQ_LOCAL</code>), and there is also a global <code>SCX_DSQ_GLOBAL</code>. When a task wakes up, <code>ops.select_cpu()</code> is called first to choose a CPU, then <code>ops.enqueue()</code>; the BPF program can put the task straight into a DSQ, or keep it in its own data structures for now. When a CPU needs its next task, it looks at its local DSQ first, then the global DSQ, and only when both are empty calls <code>ops.dispatch()</code> to refill. DSQs are FIFO by default; putting tasks into a custom DSQ with <code>scx_bpf_dispatch_vtime()</code> turns it into a priority queue ordered by vtime, so the vruntime and deadlines of the earlier chapters can all be reimplemented in BPF.</p>
         <p>So that a buggy BPF program cannot bring the system down, the kernel keeps a way back: if the BPF scheduler hits an error, if a runnable task goes unscheduled for too long (the watchdog, 30 seconds when <code>ops.timeout_ms</code> is not set), or if the user presses SysRq-S, the BPF scheduler is aborted and all tasks return to the built-in fair class (still called CFS in the documentation, though in v6.12 it is actually EEVDF). The documentation also states that the interface sched_ext offers to BPF has no stability guarantees and may change between releases.</p>
-        <p>At this point in the evolution, the question changes from "which algorithm is best" to "letting each system switch to the algorithm that suits it". This site does not implement sched_ext: where it shines is multiple cores, cgroups and specific workloads, exactly the range this site deliberately leaves out.</p>
+        <p>This site does not implement sched_ext: where it shines is multiple cores, cgroups and specific workloads, exactly the range this site deliberately leaves out.</p>
         <p class="fine">Sources for sched_ext: <code>Documentation/scheduler/sched-ext.rst</code> in v6.12; for the watchdog default, see <code>SCX_WATCHDOG_MAX_TIMEOUT</code> (30 × HZ) in <code>kernel/sched/ext.c</code>.</p>
         </template>
       </article>
