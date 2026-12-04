@@ -424,7 +424,7 @@ function eevdfStep(c: Cycle, phase: 'sleep' | 'wake'): StepView {
     ),
     formula: String.raw`\begin{aligned} \text{lag} &= \text{vlag}\cdot\dfrac{W + w}{W} \\ v &= V - \text{lag} \\ d &= v + \dfrac{\text{slice}\cdot 1024}{w} \end{aligned}`,
     symbols: tr(
-      'W 是佇列上其他程式的權重總和，w 是 editor 的權重，d 是 deadline，slice 在 v6.6 是 0.75ms。',
+      'W 是佇列上其他 task 的權重總和，w 是 editor 的權重，d 是 deadline，slice 在 v6.6 是 0.75ms。',
       'W is the total weight of the other tasks on the queue, w is the weight of editor, d is the deadline, and the slice is 0.75ms in v6.6.',
     ),
     numbers:
@@ -618,7 +618,7 @@ function migrationCard(root: HTMLElement): void {
     codeBlock(snip('v6.5/migrate_task_rq_fair'), {
       context: 3,
       marks: {
-        waking: { note: tr('睡著的程式被遠端喚醒', 'a sleeping task woken remotely') },
+        waking: { note: tr('睡著的 task 被遠端喚醒', 'a sleeping task woken remotely') },
         normalize: { note: tr('減掉舊 CPU 的 min_vruntime', "subtract the old CPU's min_vruntime"), kind: 'key' },
       },
     }),
@@ -638,8 +638,8 @@ export function mountSourcePage(root: HTMLElement): void {
   const intro = h('article', 'card explain');
   intro.innerHTML = tr(
     `
-    <h2>睡醒的程式放在哪裡</h2>
-    <p>程式睡醒回到 runqueue 時，排程器要決定它的 vruntime 從哪裡算起。這個決定同時影響延遲和公平：放得前面，它醒來就能先跑，但用的是別人的時間；放得後面，編輯器按一個鍵要等前面的人跑完。CFS 用「睡過就補一段」來處理，EEVDF 改成「記住睡前的 lag，醒來放回去」。這一頁用同一個情境把兩邊的程式碼逐步對起來，再看中間的 v6.5 和 migration 那段，最後會發現 EEVDF 拿掉補償之後，多核 migration 時的正規化也一起不需要了。</p>
+    <h2>睡醒的 task 放在哪裡</h2>
+    <p>task 睡醒回到 runqueue 時，CPU scheduler 要決定它的 vruntime 從哪裡算起。這個決定同時影響延遲和公平：放得前面，它醒來就能先跑，但用的是別人的時間；放得後面，編輯器按一個鍵要等前面的人跑完。CFS 用「睡過就補一段」來處理，EEVDF 改成「記住睡前的 lag，醒來放回去」。這一頁用同一個情境把兩邊的程式碼逐步對起來，再看中間的 v6.5 和 migration 那段，最後會發現 EEVDF 拿掉補償之後，多核 migration 時的正規化也一起不需要了。</p>
     <p class="desc">程式碼片段直接從各版本的 kernel 原始碼抽出，行號是原檔的行號，標題列連到 Elixir。lag 的定義與 GPS 的推導在學習路線<a href="#/learn/lag">第 3 章</a>。</p>`,
     `
     <h2>Where a waking task is placed</h2>

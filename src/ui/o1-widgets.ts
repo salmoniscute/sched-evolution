@@ -310,7 +310,7 @@ function sleepAvgWidget(box: HTMLElement): void {
     out.textContent =
       tr(`這個 task 有 ${(use * 100).toFixed(1)}% 的時間在用 CPU。`, `This task uses the CPU ${(use * 100).toFixed(1)}% of the time. `) +
       verdict +
-      (lo >= 7 && use >= 0.5 ? tr('它用 CPU 的時間比睡覺多，卻被當成需要快速回應的程式。', ' It spends more time using the CPU than sleeping, yet is treated as a program that needs a fast response.') : '');
+      (lo >= 7 && use >= 0.5 ? tr('它用 CPU 的時間比睡覺多，卻被當成需要快速回應的 task。', ' It spends more time using the CPU than sleeping, yet is treated as a program that needs a fast response.') : '');
   };
   render();
 }

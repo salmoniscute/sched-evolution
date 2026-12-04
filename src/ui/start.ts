@@ -194,7 +194,7 @@ function cfsWidget(box: HTMLElement): void {
     const ticks = [-30, -20, -10, 0, 10]
       .map((d) => `<text class="dg-s" x="${x(minV + d)}" y="118" text-anchor="middle">${d === 0 ? 'min_vruntime' : `${d > 0 ? '+' : '−'}${Math.abs(d)}`}</text>`)
       .join('');
-    svgBox.innerHTML = `<svg viewBox="0 0 640 126" role="img" aria-label="${tr('三個程式的 vruntime', 'vruntime of three tasks')}">
+    svgBox.innerHTML = `<svg viewBox="0 0 640 126" role="img" aria-label="${tr('三個 task 的 vruntime', 'vruntime of three tasks')}">
       <rect class="dg-comp" x="${x(minV - LATENCY)}" y="10" width="${x(minV) - x(minV - LATENCY)}" height="90"/>
       <text class="dg-s" x="${(x(minV - LATENCY) + x(minV)) / 2}" y="8" text-anchor="middle">${tr('喚醒補償 20ms', 'wakeup bonus 20ms')}</text>
       <line class="dg-axis" x1="${X0}" x2="${X1}" y1="104" y2="104"/>

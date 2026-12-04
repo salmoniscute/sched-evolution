@@ -346,13 +346,13 @@ const tipSpan = (label: string, name: string, def: string) => `<span class="term
 const CPU_SHARE = tipSpan(
   tr('CPU 比例', 'CPU share'),
   tr('CPU 比例', 'CPU share'),
-  tr('2 秒內這個程式實際在 CPU 上的時間 ÷ 2 秒。', 'Time this task actually spent on the CPU during the 2 seconds ÷ 2 seconds.'),
+  tr('2 秒內這個 task 實際在 CPU 上的時間 ÷ 2 秒。', 'Time this task actually spent on the CPU during the 2 seconds ÷ 2 seconds.'),
 );
 const GPS_SHARE = tipSpan(
   tr('GPS 比例', 'GPS share'),
   tr('GPS 比例', 'GPS share'),
   tr(
-    '同一組程式丟給理想的 GPS 跑 2 秒，這個程式拿到的比例，也就是公平的份。會睡覺的程式睡著時不算份，所以不等於 權重 ÷ 總權重。',
+    '同一組 task 丟給理想的 GPS 跑 2 秒，這個 task 拿到的比例，也就是公平的份。會睡覺的 task 睡著時不算份，所以不等於 權重 ÷ 總權重。',
     'The share this task gets when the same set of tasks runs for 2 seconds under ideal GPS, i.e. its fair share. A task that sleeps gets no share while asleep, so this is not simply weight ÷ total weight.',
   ),
 );
@@ -383,7 +383,7 @@ function metricsTable(run: RunData, gpsShare: number[]): string {
     })
     .join('');
   return `<table>
-    <thead><tr><th>${tr('程式', 'Task')}</th><th>${term('nice')}</th><th>${CPU_SHARE}</th><th>${GPS_SHARE}</th><th>${tr(`${term('喚醒延遲')} 平均`, `${term('wakeup latency', '喚醒延遲')}, mean`)}</th><th>${term('p99')}</th><th>${tr(`相對 ${term('GPS')} 的 ${term('lag')} 範圍`, `${term('lag')} range vs. ${term('GPS')}`)}</th><th>${term(tr('主動 / 被搶', 'voluntary / preempted'), '主動 / 被搶')}</th></tr></thead>
+    <thead><tr><th>${tr('task', 'Task')}</th><th>${term('nice')}</th><th>${CPU_SHARE}</th><th>${GPS_SHARE}</th><th>${tr(`${term('喚醒延遲')} 平均`, `${term('wakeup latency', '喚醒延遲')}, mean`)}</th><th>${term('p99')}</th><th>${tr(`相對 ${term('GPS')} 的 ${term('lag')} 範圍`, `${term('lag')} range vs. ${term('GPS')}`)}</th><th>${term(tr('主動 / 被搶', 'voluntary / preempted'), '主動 / 被搶')}</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>
   <p class="note">${tr('2 秒內 context switch', 'Context switches in 2 seconds:')} ${was(times(run.summary.nr_switches), run.base ? times(run.base.nr_switches) : undefined)}${gap}${costNote(run)}</p>`;
@@ -407,12 +407,19 @@ function costNote(run: RunData): string {
 }
 
 function scenarioCard(sc: Scenario): string {
-  const roles = sc.tasks
-    .map((t, i) => {
-      const color = taskColor(i);
-      const r = sc.roles[i];
+  // 說明相同的相鄰 task（例如 cc1、cc2）合成一列
+  const groups: { idx: number[]; role: Scenario['roles'][number] | undefined }[] = [];
+  sc.tasks.forEach((_, i) => {
+    const r = sc.roles[i];
+    const last = groups.at(-1);
+    if (last && r && last.role && last.role.what === r.what && last.role.needs === r.needs) last.idx.push(i);
+    else groups.push({ idx: [i], role: r });
+  });
+  const roles = groups
+    .map(({ idx, role: r }) => {
+      const names = idx.map((i) => `<span class="swatch" style="background:${taskColor(i)}"></span>${sc.tasks[i]!.name}`).join('<br>');
       return `<tr>
-        <td><span class="swatch" style="background:${color}"></span>${t.name}</td>
+        <td>${names}</td>
         <td>${r?.what ?? ''}</td>
         <td>${r?.needs ?? ''}</td>
       </tr>`;
@@ -422,7 +429,7 @@ function scenarioCard(sc: Scenario): string {
   const names = sc.tasks.map((t, i) => `<span class="swatch" style="background:${taskColor(i)}"></span>${t.name}`).join(gap);
   return `<summary><b>${sc.title}</b>${gap}${names}<span class="more">${tr('情境說明', 'About this scenario')}</span></summary>
     <p class="story">${sc.story}</p>
-    <table class="roles"><thead><tr><th>${tr('程式', 'Task')}</th><th>${tr('在做什麼', 'What it does')}</th><th>${tr('它要的是', 'What it needs')}</th></tr></thead><tbody>${roles}</tbody></table>
+    <table class="roles"><thead><tr><th>${tr('task', 'Task')}</th><th>${tr('在做什麼', 'What it does')}</th><th>${tr('它要的是', 'What it needs')}</th></tr></thead><tbody>${roles}</tbody></table>
     <h3>${tr('看哪裡', 'Where to look')}</h3>${list(sc.lookFor)}`;
 }
 
@@ -505,7 +512,7 @@ function fairnessChart(sc: Scenario, runs: RunData[], gpsShare: number[]): strin
   return `<div class="viz">
     <div class="viz-title">${tr('公平：實際拿到的 CPU 比例減掉公平的份（GPS）', 'Fairness: actual CPU share minus the fair share (GPS)')}</div>
     <div class="viz-sub">${tr(
-      `越接近中線越公平。往右是多拿，往左是少拿；某個程式多拿的，一定是從別的程式那裡拿走的。這是 ${hogs} 在乎的。`,
+      `越接近中線越公平。往右是多拿，往左是少拿；某個 task 多拿的，一定是從別的 task 那裡拿走的。這是 ${hogs} 在乎的。`,
       `The closer to the centre line, the fairer. Right means taking more, left means getting less; whatever one task takes extra must come from the others. This is what ${hogs} ${hogCount > 1 ? 'care' : 'cares'} about.`,
     )}</div>
     <div class="viz-legend">${legend}</div>
@@ -569,7 +576,7 @@ let charts: Chart[] = [];
 let sel: number | null = null;
 
 const INSPECT_HINT = tr(
-  '點時間軸上任何一處（例如某個程式的淺色段），看那一刻排程器為什麼這樣決定',
+  '點時間軸上任何一處（例如某個 task 的淺色段），看那一刻 CPU scheduler 為什麼這樣決定',
   'Click anywhere on the timeline (for example a light stretch of some task) to see why the scheduler decided as it did at that moment',
 );
 
@@ -831,7 +838,7 @@ function tourSteps(): TourStep[] {
       target: () => q(0, 'canvas.timeline'),
       title: tr('時間軸', 'Timeline'),
       body: tr(
-        `每一列是一個程式。深色在用 CPU，淺色想跑但在排隊，空白在睡覺。紫色線是目前選中的那一刻：${first} 剛醒來。`,
+        `每一列是一個 task。深色在用 CPU，淺色想跑但在排隊，空白在睡覺。紫色線是目前選中的那一刻：${first} 剛醒來。`,
         `Each row is a task. Dark means using the CPU, light means waiting in the queue to run, blank means asleep. The purple line is the selected moment: ${first} has just woken up.`,
       ),
     },
@@ -839,7 +846,7 @@ function tourSteps(): TourStep[] {
       target: () => q(0, '.insp'),
       title: tr('為什麼這樣決定', 'Why this decision'),
       body: tr(
-        '這裡用一句話說明那一刻排程器怎麼選。點時間軸任何地方就換成那一刻，點在淺色段可以看它為什麼沒搶到 CPU。◀ ▶ 逐個決策前進。',
+        '這裡用一句話說明那一刻 CPU scheduler 怎麼選。點時間軸任何地方就換成那一刻，點在淺色段可以看它為什麼沒搶到 CPU。◀ ▶ 逐個決策前進。',
         'One sentence on how the scheduler chose at that moment. Click anywhere on the timeline to switch to that moment; click a light stretch to see why that task did not get the CPU. ◀ ▶ step through decisions.',
       ),
     },
@@ -849,7 +856,7 @@ function tourSteps(): TourStep[] {
             target: () => panel(1) ?? null,
             title: tr('上下比較', 'Compare top to bottom'),
             body: tr(
-              `${panels.children.length} 個排程器上下排，跑的是同一組程式，時間軸的刻度對齊。往下對同一個時刻，比比看 ${first} 在各個排程器裡排隊多久。要比較哪幾個，在上方的「比較」勾選。`,
+              `${panels.children.length} 個 CPU scheduler 上下排，跑的是同一組 task，時間軸的刻度對齊。往下對同一個時刻，比比看 ${first} 在各個 CPU scheduler 裡排隊多久。要比較哪幾個，在上方的「比較」勾選。`,
               `${panels.children.length} schedulers stacked top to bottom, running the same tasks with aligned timelines. Look down at the same moment and compare how long ${first} queues under each. Choose which to compare with the "Compare" checkboxes at the top.`,
             ),
           },
@@ -859,7 +866,7 @@ function tourSteps(): TourStep[] {
       target: () => q(0, 'canvas.lag'),
       title: tr('lag 圖', 'lag chart'),
       body: tr(
-        '線往上表示排程器欠這個程式，往下表示它多拿了。鋸齒是輪流跑造成的，要看的是有沒有一路往下或往上。定義在學習路線第 3 章。',
+        '線往上表示 CPU scheduler 欠這個 task，往下表示它多拿了。鋸齒是輪流跑造成的，要看的是有沒有一路往下或往上。定義在學習路線第 3 章。',
         'Up means the scheduler owes this task; down means it has taken more than its share. The sawtooth comes from taking turns; what matters is whether a line keeps going down or up. The definition is in chapter 3 of the learning path.',
       ),
     },

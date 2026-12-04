@@ -44,7 +44,7 @@ export interface SchedVariant {
 const RUN_TO_PARITY: Feature = {
   key: 'RUN_TO_PARITY',
   on: tr(
-    '被選中的程式一路跑到這次的 slice 用完（或拿得比應得的多、不再 eligible），中途有人醒來也不重新比 deadline。',
+    '被選中的 task 一路跑到這次的 slice 用完（或拿得比應得的多、不再 eligible），中途有人醒來也不重新比 deadline。',
     'The picked task runs until its current slice is used up (or until it has taken more than its share and is no longer eligible). A task waking up in the meantime does not trigger a new deadline comparison.',
   ),
   off: tr(
@@ -116,7 +116,7 @@ export const variants: SchedVariant[] = [
         key: 'TASK_INTERACTIVE',
         sim: true,
         on: tr(
-          '被認定是互動型的 task 用完時間片後，排回這一輪（active）的隊伍尾端，不用等下一輪。',
+          '被認定是 interactive 的 task 用完時間片後，排回這一輪（active）的隊伍尾端，不用等下一輪。',
           'A task judged interactive goes back to the end of this round\'s queue (active) when its time slice runs out, instead of waiting for the next round.',
         ),
         off: tr(
@@ -128,19 +128,19 @@ export const variants: SchedVariant[] = [
         key: 'EXPIRED_STARVING',
         sim: true,
         on: tr(
-          '排到下一輪（expired）的 task 等太久時，互動型的 task 用完時間片也不能再留在這一輪，避免下一輪的 task 永遠輪不到（starvation）。',
+          '排到下一輪（expired）的 task 等太久時，interactive 的 task 用完時間片也不能再留在這一輪，避免下一輪的 task 永遠輪不到（starvation）。',
           'Once tasks in the next round (expired) have waited too long, interactive tasks can no longer stay in this round when their slice runs out, so the waiting tasks are not starved forever (starvation).',
         ),
-        off: tr('互動型的 task 可以一直留在這一輪，排到下一輪的 task 可能一直等。', 'Interactive tasks can stay in this round indefinitely, and tasks in the next round may wait forever.'),
+        off: tr('interactive 的 task 可以一直留在這一輪，排到下一輪的 task 可能一直等。', 'Interactive tasks can stay in this round indefinitely, and tasks in the next round may wait forever.'),
       },
       {
         key: 'TIMESLICE_GRANULARITY',
         sim: true,
         on: tr(
-          '互動型 task 的長時間片切成小段（10ms 起），每段跑完就排到同優先權隊伍的尾端，讓同優先權的 task 輪流。',
+          'interactive task 的長時間片切成小段（10ms 起），每段跑完就排到同優先權隊伍的尾端，讓同優先權的 task 輪流。',
           'An interactive task\'s long time slice is cut into pieces (10ms and up); after each piece it goes to the end of its priority queue, so tasks with the same priority take turns.',
         ),
-        off: tr('互動型 task 一次跑完整個時間片，同優先權的其他 task 要等。', 'An interactive task runs its whole time slice in one go; other tasks at the same priority have to wait.'),
+        off: tr('interactive task 一次跑完整個時間片，同優先權的其他 task 要等。', 'An interactive task runs its whole time slice in one go; other tasks at the same priority have to wait.'),
       },
     ],
     make: (f) =>
@@ -161,7 +161,7 @@ export const variants: SchedVariant[] = [
     short: 'CFS 2.6.24',
     hz: 1000,
     note: tr(
-      '每個程式記一個 vruntime（依權重換算過的已執行時間），最小的先跑；睡醒的程式最多補償 20ms（sched_latency），讓它比較早輪到。',
+      '每個 task 記一個 vruntime（依權重換算過的已執行時間），最小的先跑；睡醒的 task 最多補償 20ms（sched_latency），讓它比較早輪到。',
       'Each task keeps a vruntime (time it has run, scaled by its weight) and the smallest runs first; a task waking from sleep gets up to 20ms of credit (sched_latency) so its turn comes sooner.',
     ),
     family: 'cfs',
@@ -169,29 +169,29 @@ export const variants: SchedVariant[] = [
       {
         key: 'NEW_FAIR_SLEEPERS',
         on: tr(
-          '喚醒補償：睡醒的程式 vruntime 設成目前最小值（min_vruntime）再減 20ms，比別人早輪到；但不會比它睡前的 vruntime 更小。',
+          '喚醒補償：睡醒的 task vruntime 設成目前最小值（min_vruntime）再減 20ms，比別人早輪到；但不會比它睡前的 vruntime 更小。',
           'Sleeper credit: a waking task\'s vruntime is set to the current minimum (min_vruntime) minus 20ms, so its turn comes before the others; it is never set below the vruntime it had before sleeping.',
         ),
-        off: tr('睡醒的程式 vruntime 設成目前最小值（min_vruntime），沒有額外的補償。', 'A waking task\'s vruntime is set to the current minimum (min_vruntime), with no extra credit.'),
+        off: tr('睡醒的 task vruntime 設成目前最小值（min_vruntime），沒有額外的補償。', 'A waking task\'s vruntime is set to the current minimum (min_vruntime), with no extra credit.'),
       },
       {
         key: 'WAKEUP_PREEMPT',
         on: tr(
-          '醒來的程式 vruntime 比正在跑的程式（curr）小超過 10ms（wakeup_granularity），就立刻搶佔。',
+          '醒來的 task vruntime 比正在跑的 task（curr）小超過 10ms（wakeup_granularity），就立刻搶佔。',
           'If a waking task\'s vruntime is more than 10ms (wakeup_granularity) below the running task (curr), it preempts immediately.',
         ),
         off: tr(
-          '醒來不搶佔，要等正在跑的程式在 tick 時用完它這一輪分到的時間（sched_slice）。',
+          '醒來不搶佔，要等正在跑的 task 在 tick 時用完它這一輪分到的時間（sched_slice）。',
           'Wakeups never preempt; the waking task waits until the running task uses up its share for this round (sched_slice) at a tick.',
         ),
       },
       {
         key: 'START_DEBIT',
         on: tr(
-          '新程式的 vruntime 設在目前最小值（min_vruntime）後面一段，這一段是它一輪該分到的時間換算成 vruntime，等於先欠一輪。',
+          '新 task 的 vruntime 設在目前最小值（min_vruntime）後面一段，這一段是它一輪該分到的時間換算成 vruntime，等於先欠一輪。',
           'A new task\'s vruntime is placed after the current minimum (min_vruntime) by one round\'s share converted to vruntime, so it starts one round in debt.',
         ),
-        off: tr('新程式的 vruntime 直接設成目前最小值（min_vruntime）。', 'A new task\'s vruntime is set to the current minimum (min_vruntime).'),
+        off: tr('新 task 的 vruntime 直接設成目前最小值（min_vruntime）。', 'A new task\'s vruntime is set to the current minimum (min_vruntime).'),
       },
     ],
     make: (f) =>
@@ -211,7 +211,7 @@ export const variants: SchedVariant[] = [
     short: 'EEVDF 6.6',
     hz: 1000,
     note: tr(
-      '只在沒有多拿的程式（eligible，lag ≥ 0）裡挑，選 deadline 最早的；每次跑的長度（slice）一律 0.75ms，不管程式要求多少。',
+      '只在沒有多拿的 task（eligible，lag ≥ 0）裡挑，選 deadline 最早的；每次跑的長度（slice）一律 0.75ms，不管 task 要求多少。',
       'Picks only among tasks that have not taken more than their share (eligible, lag ≥ 0), choosing the earliest deadline; every run length (slice) is 0.75ms, whatever the task asks for.',
     ),
     family: 'eevdf',
@@ -229,7 +229,7 @@ export const variants: SchedVariant[] = [
     short: 'EEVDF 6.12',
     hz: 1000,
     note: tr(
-      '比 v6.6 多三件事：程式可以要求自己的 slice（custom_slice）；slice 短的程式醒來可以打斷正在跑的（PREEMPT_SHORT）；多拿的程式去睡時，先把多拿的還完才離開佇列（DELAY_DEQUEUE）。其餘沿用 v6.6（簡化）。',
+      '比 v6.6 多三件事：task 可以要求自己的 slice（custom_slice）；slice 短的 task 醒來可以打斷正在跑的（PREEMPT_SHORT）；多拿的 task 去睡時，先把多拿的還完才離開佇列（DELAY_DEQUEUE）。其餘沿用 v6.6（簡化）。',
       'Three additions over v6.6: a task can request its own slice (custom_slice); a task with a shorter slice can interrupt the running one when it wakes (PREEMPT_SHORT); a task that took too much stays on the queue after going to sleep until it has paid it back (DELAY_DEQUEUE). Everything else follows v6.6 (simplified).',
     ),
     family: 'eevdf',
@@ -237,23 +237,23 @@ export const variants: SchedVariant[] = [
       {
         key: 'custom_slice',
         on: tr(
-          '程式透過 sched_setattr()（sched_attr.sched_runtime 欄位）指定自己每次要跑多久；slice 短，deadline 就早，比較快輪到。',
+          'task 透過 sched_setattr()（sched_attr.sched_runtime 欄位）指定自己每次要跑多久；slice 短，deadline 就早，比較快輪到。',
           'A task states how long it wants to run each time through sched_setattr() (the sched_attr.sched_runtime field); a shorter slice means an earlier deadline and a quicker turn.',
         ),
-        off: tr('忽略程式的要求，所有人都用 0.75ms。', 'Requests are ignored; everyone uses 0.75ms.'),
+        off: tr('忽略 task 的要求，所有人都用 0.75ms。', 'Requests are ignored; everyone uses 0.75ms.'),
       },
       {
         key: 'PREEMPT_SHORT',
         on: tr(
-          'slice 比正在跑的程式（curr）短的程式醒來時，可以取消 curr「跑完這個 slice」的保護（RUN_TO_PARITY）。',
+          'slice 比正在跑的 task（curr）短的 task 醒來時，可以取消 curr「跑完這個 slice」的保護（RUN_TO_PARITY）。',
           'When a task with a shorter slice than the running task (curr) wakes up, it can cancel curr\'s "finish this slice" protection (RUN_TO_PARITY).',
         ),
-        off: tr('短 slice 的程式醒來，也要等正在跑的程式跑完這次的 slice。', 'A waking task with a short slice still waits for the running task to finish its current slice.'),
+        off: tr('短 slice 的 task 醒來，也要等正在跑的 task 跑完這次的 slice。', 'A waking task with a short slice still waits for the running task to finish its current slice.'),
       },
       {
         key: 'DELAY_DEQUEUE',
         on: tr(
-          '去睡時拿得比應得的多（lag 是負的）的程式，先留在佇列上，等多拿的還完才真正離開，醒來時 lag 大約是 0。',
+          '去睡時拿得比應得的多（lag 是負的）的 task，先留在佇列上，等多拿的還完才真正離開，醒來時 lag 大約是 0。',
           'A task that goes to sleep having taken more than its share (negative lag) stays on the queue until the excess is paid back, and only then really leaves; it wakes with a lag of about 0.',
         ),
         off: tr(
@@ -283,7 +283,7 @@ export const variants: SchedVariant[] = [
     short: tr('EEVDF 論文', 'EEVDF paper'),
     hz: 1000,
     note: tr(
-      '不是 kernel，是 Stoica 與 Abdel-Wahab 論文裡的演算法，拿來當理想的參考：V 用實數精確計算；每次分配一個 0.1ms 的 quantum 給 eligible 中 deadline 最早的 request，醒來的程式等到 quantum 結束才重新比；離開與加入時照論文的公式調整 V，lag 不截斷。',
+      '不是 kernel，是 Stoica 與 Abdel-Wahab 論文裡的演算法，拿來當理想的參考：V 用實數精確計算；每次分配一個 0.1ms 的 quantum 給 eligible 中 deadline 最早的 request，醒來的 task 等到 quantum 結束才重新比；離開與加入時照論文的公式調整 V，lag 不截斷。',
       'Not a kernel: the algorithm from the Stoica and Abdel-Wahab paper, used as the ideal reference. V is computed exactly with real numbers; each 0.1ms quantum goes to the eligible request with the earliest deadline, and a waking task waits for the quantum to end before deadlines are compared again; V is adjusted by the paper\'s formulas when tasks leave and join, and lag is never clipped.',
     ),
     family: 'paper',
@@ -292,16 +292,16 @@ export const variants: SchedVariant[] = [
         key: 'custom_slice',
         sim: true,
         on: tr(
-          '每個程式用自己要求的 request 長度 r（論文本來就允許 request 大小不同）。',
+          '每個 task 用自己要求的 request 長度 r（論文本來就允許 request 大小不同）。',
           'Each task uses the request length r it asks for (the paper allows requests of different sizes from the start).',
         ),
-        off: tr('所有程式的 request 都是 0.75ms，和 v6.6 一樣。', 'Every request is 0.75ms, as in v6.6.'),
+        off: tr('所有 task 的 request 都是 0.75ms，和 v6.6 一樣。', 'Every request is 0.75ms, as in v6.6.'),
       },
       {
         key: 'keep_lag',
         sim: true,
         on: tr(
-          '論文的 strategy 1：離開時的 lag 保留到重新加入，加入時照公式調整 V，自己和其他程式按權重分攤這筆 lag。kernel 的 PLACE_LAG 對應這個策略。',
+          '論文的 strategy 1：離開時的 lag 保留到重新加入，加入時照公式調整 V，自己和其他 task 按權重分攤這筆 lag。kernel 的 PLACE_LAG 對應這個策略。',
           "The paper's strategy 1: the lag at leaving is kept until the task rejoins; on joining V is adjusted by the formula, and the task and the others share that lag in proportion to their weights. The kernel's PLACE_LAG corresponds to this strategy.",
         ),
         off: tr(

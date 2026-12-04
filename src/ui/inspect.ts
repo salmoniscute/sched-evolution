@@ -171,7 +171,7 @@ export function explain(ctx: InspectCtx, idx: number): Explained {
       why.push(tr(`${nm(w.pid)} ${verb}，place_entity() 把它放在 min_vruntime ${sms(w.rel)}。`, `${nm(w.pid)} ${verb}; place_entity() puts it at min_vruntime ${sms(w.rel)}.`));
       if (!on('WAKEUP_PREEMPT')) {
         plain = tr(
-          `${nm(w.pid)} ${verb}了，但這個設定下醒來的程式不能插隊，要等 ${nm(c.pid)} 用完這一輪的時間。`,
+          `${nm(w.pid)} ${verb}了，但這個設定下醒來的 task 不能插隊，要等 ${nm(c.pid)} 用完這一輪的時間。`,
           `${nm(w.pid)} ${verb}, but with this setting a waking task cannot jump the queue; it has to wait until ${nm(c.pid)} uses up its time for this round.`,
         );
         why.push(
@@ -182,7 +182,7 @@ export function explain(ctx: InspectCtx, idx: number): Explained {
         );
       } else {
         plain = tr(
-          `${nm(w.pid)} ${verb}了，但它沒有比 ${nm(c.pid)} 落後夠多（要差 10ms 以上），排程器不為它打斷 ${nm(c.pid)}，先排隊。`,
+          `${nm(w.pid)} ${verb}了，但它沒有比 ${nm(c.pid)} 落後夠多（要差 10ms 以上），CPU scheduler 不為它打斷 ${nm(c.pid)}，先排隊。`,
           `${nm(w.pid)} ${verb}, but it is not far enough behind ${nm(c.pid)} (it needs to be more than 10ms behind), so the scheduler does not interrupt ${nm(c.pid)} for it; it queues.`,
         );
         why.push(
@@ -198,7 +198,7 @@ export function explain(ctx: InspectCtx, idx: number): Explained {
       plain =
         on('PLACE_LAG') && e.cause === 'wakeup'
           ? tr(
-              `${nm(w.pid)} 醒來了，但它之前拿的 CPU 比應得的多，這筆帳醒來還在，要等其他程式追上來才有資格跑。`,
+              `${nm(w.pid)} 醒來了，但它之前拿的 CPU 比應得的多，這筆帳醒來還在，要等其他 task 追上來才有資格跑。`,
               `${nm(w.pid)} wakes up, but it took more CPU than it was entitled to before; that debt is still there after waking, so it has to wait for the others to catch up before it may run.`,
             )
           : tr(`${nm(w.pid)} ${verb}了，但它現在多拿了一點，沒有資格被選。`, `${nm(w.pid)} ${verb}, but it is currently a little ahead of its share and may not be picked.`);
@@ -242,7 +242,7 @@ export function explain(ctx: InspectCtx, idx: number): Explained {
           ) +
             (earlier && 'PREEMPT_SHORT' in ctx.flags && on('PREEMPT_SHORT') && w.slice >= c.slice
               ? tr(
-                  `PREEMPT_SHORT 只幫 slice 比 curr 短的程式，${nm(w.pid)} 的 slice（${dur(w.slice)}）沒有比較短。`,
+                  `PREEMPT_SHORT 只幫 slice 比 curr 短的 task，${nm(w.pid)} 的 slice（${dur(w.slice)}）沒有比較短。`,
                   ` PREEMPT_SHORT only helps tasks whose slice is shorter than curr's, and ${nm(w.pid)}'s slice (${dur(w.slice)}) is not shorter.`,
                 )
               : ''),
@@ -257,7 +257,7 @@ export function explain(ctx: InspectCtx, idx: number): Explained {
         why.push(
           best && best.pid !== w.pid
             ? tr(
-                `eligible 的程式裡 deadline 最早的是 ${nm(best.pid)}（V ${sms(best.dl!)}），不是它，所以沒有搶佔。`,
+                `eligible 的 task 裡 deadline 最早的是 ${nm(best.pid)}（V ${sms(best.dl!)}），不是它，所以沒有搶佔。`,
                 `Among the eligible tasks the earliest deadline belongs to ${nm(best.pid)} (V ${sms(best.dl!)}), not to it, so there is no preemption.`,
               )
             : tr(`check_preempt_wakeup() 試挑的結果不是它，沒有搶佔。`, `The trial pick in check_preempt_wakeup() does not choose it, so there is no preemption.`),
@@ -281,7 +281,7 @@ export function explain(ctx: InspectCtx, idx: number): Explained {
   const ranFor = (d: Ns | null) => (d !== null ? tr(`（這次跑了 ${dur(d)}）`, ` (it ran ${dur(d)} this time)`) : '');
 
   // 1. 為什麼這時候要重新排程（reason：白話摘要的前半句；preempted：摘要已經講完，不用再接後半句）
-  let reason = tr('排程器重新挑選，', 'The scheduler picks again; ');
+  let reason = tr('CPU scheduler 重新挑選，', 'The scheduler picks again; ');
   let preempted = false;
   if (e.cause === 'sleep') {
     reason = tr(`${nm(e.causePid)} 做完這一段去睡了，CPU 空出來，`, `${nm(e.causePid)} finished this stretch and went to sleep, freeing the CPU; `);
@@ -292,9 +292,9 @@ export function explain(ctx: InspectCtx, idx: number): Explained {
       ),
     );
   } else if (e.cause === 'new') {
-    reason = tr(`新程式 ${nm(e.causePid)} 加入，`, `A new task, ${nm(e.causePid)}, joins; `);
+    reason = tr(`新 task ${nm(e.causePid)} 加入，`, `A new task, ${nm(e.causePid)}, joins; `);
     why.push(
-      tr(`新程式 ${nm(e.causePid)} 建立。`, `A new task, ${nm(e.causePid)}, is created. `) +
+      tr(`新 task ${nm(e.causePid)} 建立。`, `A new task, ${nm(e.causePid)}, is created. `) +
         (!eevdf && w
           ? tr(
               `place_entity() 把它放在 min_vruntime ${sms(w.rel)}${on('START_DEBIT') ? '（START_DEBIT：先欠一個 vslice）' : ''}，task_new_fair() 一律要求重新排程。`,
@@ -401,14 +401,14 @@ export function explain(ctx: InspectCtx, idx: number): Explained {
   // 2. 為什麼挑到 next
   const chosen = row(e.next);
   let choice = tr(`換 ${nm(e.next)}。`, `${nm(e.next)} runs next.`);
-  if (e.next === null) choice = tr('沒有程式想跑，CPU 閒著。', 'no task wants to run, so the CPU is idle.');
+  if (e.next === null) choice = tr('沒有 task 想跑，CPU 閒著。', 'no task wants to run, so the CPU is idle.');
   else if (rows.length === 1) choice = tr(`只有 ${nm(e.next)} 想跑。`, `only ${nm(e.next)} wants to run.`);
   else if (e.prev === e.next) choice = tr(`重新比一次，還是 ${nm(e.next)} 最該跑，它繼續跑。`, `comparing again, ${nm(e.next)} is still the one that should run, so it keeps running.`);
   else if (!eevdf) choice = tr(`換 ${nm(e.next)}：按權重換算，它到目前為止跑得最少。`, `${nm(e.next)} runs next: relative to its weight, it has run the least so far.`);
-  else choice = tr(`換 ${nm(e.next)}：在沒有多拿的程式裡，它的截止時間最早。`, `${nm(e.next)} runs next: among the tasks not ahead of their share, it has the earliest deadline.`);
+  else choice = tr(`換 ${nm(e.next)}：在沒有多拿的 task 裡，它的截止時間最早。`, `${nm(e.next)} runs next: among the tasks not ahead of their share, it has the earliest deadline.`);
   if (!preempted) plain = reason + choice;
   if (e.next === null) {
-    why.push(tr('沒有程式想跑，CPU 閒置。', 'No task wants to run; the CPU goes idle.'));
+    why.push(tr('沒有 task 想跑，CPU 閒置。', 'No task wants to run; the CPU goes idle.'));
   } else if (!chosen) {
     why.push(tr(`選中 ${nm(e.next)}。`, `${nm(e.next)} is picked.`));
   } else if (!eevdf) {
@@ -501,7 +501,7 @@ function numberLine(ctx: InspectCtx, x: Explained): string {
   const X = (v: number) => LABEL + ((v + span) / (2 * span)) * (W - LABEL - R);
   const axisY = top + rows.length * LANE + 4;
 
-  const aria = tr(`各程式相對 ${eevdf ? 'V' : 'min_vruntime'} 的位置`, `Position of each task relative to ${eevdf ? 'V' : 'min_vruntime'}`);
+  const aria = tr(`各 task 相對 ${eevdf ? 'V' : 'min_vruntime'} 的位置`, `Position of each task relative to ${eevdf ? 'V' : 'min_vruntime'}`);
   let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${aria}">`;
   if (eevdf) svg += `<rect class="elig" x="${LABEL}" y="${top - 2}" width="${X(0) - LABEL}" height="${rows.length * LANE + 4}"/>`;
   svg += `<line class="ref" x1="${X(0)}" x2="${X(0)}" y1="${top - 2}" y2="${axisY + 4}"/>`;
@@ -531,16 +531,16 @@ function numberLine(ctx: InspectCtx, x: Explained): string {
   svg += '</svg>';
   const legend = paper
     ? tr(
-        '每一列是一個在競爭的程式，線段是它目前的 request：左端的圓點是 virtual eligible time（ve），右端的直槓是 virtual deadline（vd），虛線是 V。ve 在 V 左邊（綠色區域）的 request 是 eligible 的；其中直槓最靠左的拿到下一個 quantum（紫圈）。',
+        '每一列是一個在競爭的 task，線段是它目前的 request：左端的圓點是 virtual eligible time（ve），右端的直槓是 virtual deadline（vd），虛線是 V。ve 在 V 左邊（綠色區域）的 request 是 eligible 的；其中直槓最靠左的拿到下一個 quantum（紫圈）。',
         'Each row is a competing task and the segment is its current request: the dot at the left end is the virtual eligible time (ve), the bar at the right end is the virtual deadline (vd), and the dashed line is V. A request whose ve is left of V (green area) is eligible; among those the leftmost bar gets the next quantum (purple ring).',
       )
     : eevdf
     ? tr(
-        '每一列是一個想跑的程式。圓點是它的 vruntime，虛線是 V。圓點在 V 左邊（綠色區域）表示 lag ≥ 0、沒有多拿，有資格被選；在右邊、畫成空心的表示多拿了，要等。線段右端的直槓是 deadline，有資格的程式裡直槓最靠左的被選中（紫圈）。',
+        '每一列是一個想跑的 task。圓點是它的 vruntime，虛線是 V。圓點在 V 左邊（綠色區域）表示 lag ≥ 0、沒有多拿，有資格被選；在右邊、畫成空心的表示多拿了，要等。線段右端的直槓是 deadline，有資格的 task 裡直槓最靠左的被選中（紫圈）。',
         'Each row is a runnable task. The dot is its vruntime and the dashed line is V. A dot left of V (green area) means lag ≥ 0, not ahead of its share, so it may be picked; a hollow dot on the right has taken too much and must wait. The bar at the right end of each segment is the deadline; among eligible tasks the leftmost bar is picked (purple ring).',
       )
     : tr(
-        '每一列是一個想跑的程式，圓點是它的 vruntime，虛線是 min_vruntime。CFS 的規則只有一條：圓點最靠左（按權重算跑得最少）的被選中（紫圈）。',
+        '每一列是一個想跑的 task，圓點是它的 vruntime，虛線是 min_vruntime。CFS 的規則只有一條：圓點最靠左（按權重算跑得最少）的被選中（紫圈）。',
         'Each row is a runnable task; the dot is its vruntime and the dashed line is min_vruntime. CFS has a single rule: the leftmost dot (least run, relative to weight) is picked (purple ring).',
       );
   return `<div class="insp-line">${svg}<div class="insp-legend">${legend}</div></div>`;
@@ -563,10 +563,10 @@ function table(ctx: InspectCtx, x: Explained, e: SchedEvent): string {
     })
     .join('');
   const head = paper
-    ? `<th>${tr('程式', 'Task')}</th><th>${tr('狀態', 'State')}</th><th>ve − V</th><th>${term('eligible')}</th><th>vd − V</th><th>${tr('request 長度 r', 'request length r')}</th>`
+    ? `<th>${tr('task', 'Task')}</th><th>${tr('狀態', 'State')}</th><th>ve − V</th><th>${term('eligible')}</th><th>vd − V</th><th>${tr('request 長度 r', 'request length r')}</th>`
     : eevdf
-    ? `<th>${tr('程式', 'Task')}</th><th>${tr('狀態', 'State')}</th><th>${term('lag')}${tr('（V − vruntime）', ' (V − vruntime)')}</th><th>${term('eligible')}</th><th>${term('deadline')} − V</th><th>${term('slice')}</th>`
-    : `<th>${tr('程式', 'Task')}</th><th>${tr('狀態', 'State')}</th><th>${term('vruntime')} − ${term('min_vruntime')}</th><th>${term('sched_slice')}</th>`;
+    ? `<th>${tr('task', 'Task')}</th><th>${tr('狀態', 'State')}</th><th>${term('lag')}${tr('（V − vruntime）', ' (V − vruntime)')}</th><th>${term('eligible')}</th><th>${term('deadline')} − V</th><th>${term('slice')}</th>`
+    : `<th>${tr('task', 'Task')}</th><th>${tr('狀態', 'State')}</th><th>${term('vruntime')} − ${term('min_vruntime')}</th><th>${term('sched_slice')}</th>`;
   const asleep = ctx.names.filter((_, i) => !x.rows.some((r) => r.pid === i + 1));
   const foot =
     (asleep.length ? tr(`睡覺中、不在佇列上：${joinList(asleep.map(esc))}。`, `Asleep, not on the queue: ${joinList(asleep.map(esc))}. `) : '') +
@@ -592,7 +592,7 @@ export function renderDecision(ctx: InspectCtx, idx: number, detailOpen = true):
   return {
     title: `t = ${ms(e.t)}${gap}${x.title}`,
     html: `<p class="insp-plain">${linkTerms(esc(x.plain))}</p>
-      <details class="insp-detail"${detailOpen ? ' open' : ''}><summary>${tr('排程器實際比了什麼', 'What the scheduler actually compared')}</summary>
+      <details class="insp-detail"${detailOpen ? ' open' : ''}><summary>${tr('CPU scheduler 實際比了什麼', 'What the scheduler actually compared')}</summary>
         <div class="insp-why">${x.why.map((s) => `<p>${linkTerms(esc(s), seen)}</p>`).join('')}</div>${isLegacy(ctx) ? legacyDetail(ctx, idx, x) : numberLine(ctx, x) + table(ctx, x, e)}
       </details>`,
   };

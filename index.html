@@ -57,9 +57,9 @@
             </select>
           </label>
           <label class="grow"><span data-en="Start">起點</span> <input id="start" type="range" min="0" max="1950" step="1" value="100" /> <output id="startOut"></output></label>
-          <label title="每個排程器的 lag 圖用同一個縱軸，振幅可以直接比；取消後各自放大" data-en-title="All lag charts share one vertical scale so amplitudes can be compared directly; untick to scale each one separately"><input id="sharedLag" type="checkbox" checked /> <span data-en="shared lag scale">lag 圖共用刻度</span></label>
+          <label title="每個 CPU scheduler 的 lag 圖用同一個縱軸，振幅可以直接比；取消後各自放大" data-en-title="All lag charts share one vertical scale so amplitudes can be compared directly; untick to scale each one separately"><input id="sharedLag" type="checkbox" checked /> <span data-en="shared lag scale">lag 圖共用刻度</span></label>
           <button type="button" id="tourBtn" class="tour-btn" data-en="Tour">導覽</button>
-          <div class="pick" id="schedPick" role="group" aria-label="要比較的排程器" data-en-aria="Schedulers to compare"></div>
+          <div class="pick" id="schedPick" role="group" aria-label="要比較的 CPU scheduler" data-en-aria="Schedulers to compare"></div>
         </div>
       </div>
     </header>
@@ -77,18 +77,14 @@
           <button type="button" class="reason" data-r="2"><b>理論與工程的落差</b><span>比例分享有證明，kernel 卻得面對整數、tick 與相容性</span></button>
         </div>
         <div class="reason-body">
-          <p data-r="0">要弄懂 CPU scheduler 怎麼運作，幾乎會碰到作業系統課本的每一章：process 的狀態與 <code>task_struct</code>、驅動 tick 的 timer interrupt、context switch 與 preemption（以及哪些區段不能被搶占）、保護 runqueue 的 lock、為了常數時間挑選而設計的資料結構（O(1) 的 bitmap、CFS 的紅黑樹、EEVDF 的 augmented 紅黑樹），再往外延伸到多核的 load balancing、cache 與 NUMA 的區域性，以及省電。換句話說，讀懂 CPU scheduler，等於把這些觀念放在同一個真實的系統裡重新串起來。</p>
-          <p data-r="1" hidden>一個 task 經過的時間，可以拆成真正在 CPU 上執行的時間，以及想執行卻在 runqueue 裡等待的時間，後者完全由 CPU scheduler 決定。Linux 在 <code>/proc/&lt;pid&gt;/schedstat</code> 裡分別記錄這兩者，<code>perf sched latency</code> 也能列出每個 task 被喚醒後等了多久。對伺服器而言，真正讓使用者感到卡頓的往往是 p99 這類尾端延遲，而處理 request 的 thread 被喚醒後要等多久才能執行，正是 CPU scheduler 的責任；反過來說，頻繁切換 task 雖然能降低延遲，卻會增加 context switch 的成本、破壞 cache 的區域性，讓吞吐量下降。不了解 CPU scheduler 在這兩端之間怎麼取捨，看到這些數字也很難判斷問題出在哪裡。</p>
-          <p data-r="2" hidden>CPU scheduler 是作業系統裡理論與工程交會得最明顯的地方之一：比例分享（proportional share）有乾淨的數學模型，EEVDF 甚至出自 1995 年 Stoica 與 Abdel-Wahab 附有證明的論文；但 kernel 的實作必須面對整數運算、tick 的粒度、各式各樣的工作負載，以及「不能讓既有使用者變慢」的壓力。逐一比較理論模型和 kernel 實作的落差，是理解這些工程取捨最直接的方式。</p>
+          <p data-r="0">task 的狀態、驅動 tick 的 timer interrupt、preemption，以及為了快速挑選而設計的資料結構（O(1) 的 bitmap、CFS 和 EEVDF 的紅黑樹），在 CPU scheduler 裡全部碰在一起。本站的模擬把這幾樣都做出來，每一步都可以點開看。</p>
+          <p data-r="1" hidden>一個 task 的時間分成在 CPU 上執行，以及想執行卻在 runqueue 裡等待；後者完全由 CPU scheduler 決定。<code>/proc/&lt;pid&gt;/schedstat</code> 分別記錄這兩者，<code>perf sched latency</code> 列出每次喚醒後等了多久。看懂這些數字，要先知道 CPU scheduler 怎麼在延遲和切換成本之間取捨。</p>
+          <p data-r="2" hidden>比例分享（proportional share）有乾淨的數學模型，EEVDF 更出自 1995 年附有證明的論文；kernel 卻得面對整數運算、tick 的粒度，以及「不能讓既有使用者變慢」的壓力。本站把理論模型和 kernel 實作放在一起跑，落差直接畫出來。</p>
         </div>
 
         <h2>為什麼 Linux 一再改寫 CPU scheduler</h2>
         <p>每一次大改，都是為了解決前一代暴露出的問題：task 一多，挑選的成本就失控；用 heuristics 猜測誰是 interactive，卻被輕易騙過；只追求公平，又無法表達延遲的需求。點選時間軸上的各代看設計重點。</p>
         <div class="widget" id="w-history"></div>
-        <details class="deep">
-          <summary>回頭看這條路線</summary>
-          <p>O(1) 以前，CPU scheduler 靠 heuristics 猜測哪些 task 是 interactive；CFS 放棄猜測，只追求公平，再用喚醒補償粗略地照顧 interactive task；EEVDF 則把公平與延遲拆開，並在 v6.12 讓 task 自己表明需求。lag 這個量的命運也很有意思：v2.6.23 的 <code>wait_runtime</code> 直接記錄 lag，v2.6.24 改用 vruntime 後它不再明確存在，到了 v6.6 又以 <code>vlag</code> 的形式回來。</p>
-        </details>
 
         <h2>怎麼使用這個網站</h2>
         <div class="tour-cards three">
@@ -118,18 +114,14 @@
           <button type="button" class="reason" data-r="2"><b>Theory vs. engineering</b><span>proportional share comes with proofs, but the kernel has to live with integers, ticks and compatibility</span></button>
         </div>
         <div class="reason-body">
-          <p data-r="0">Working out how a CPU scheduler operates touches nearly every chapter of an operating systems textbook: process states and <code>task_struct</code>, the timer interrupt that drives the tick, context switches and preemption (and the sections that must not be preempted), the lock protecting the runqueue, data structures built for constant-time picking (the O(1) bitmap, the CFS red-black tree, the augmented red-black tree of EEVDF), and further out, load balancing across cores, cache and NUMA locality, and power saving. Understanding the CPU scheduler means tying all of these together again inside one real system.</p>
-          <p data-r="1" hidden>The elapsed time of a task splits into time actually running on a CPU and time spent wanting to run but waiting on the runqueue, and the latter is decided entirely by the CPU scheduler. Linux records both in <code>/proc/&lt;pid&gt;/schedstat</code>, and <code>perf sched latency</code> lists how long each task waited after being woken. On a server, what users feel as lag is usually tail latency such as p99, and how long a request-handling thread waits after waking is exactly the CPU scheduler's job. The other way round, switching tasks often lowers latency but adds context-switch cost and destroys cache locality, so throughput drops. Without knowing how the CPU scheduler balances these two ends, it is hard to tell from such numbers where a problem lies.</p>
-          <p data-r="2" hidden>The CPU scheduler is one of the places in an operating system where theory and engineering meet most visibly. Proportional share has a clean mathematical model, and EEVDF even comes from a 1995 paper by Stoica and Abdel-Wahab that includes proofs. The kernel implementation, though, has to deal with integer arithmetic, tick granularity, every kind of workload, and the pressure of "never make existing users slower". Comparing the theoretical model with the kernel implementation, one gap at a time, is the most direct way to understand these engineering trade-offs.</p>
+          <p data-r="0">Task states, the timer interrupt that drives the tick, preemption, and data structures built for fast picking (the O(1) bitmap, the red-black trees of CFS and EEVDF) all meet in the CPU scheduler. The simulator here implements each of them, and every step can be opened and inspected.</p>
+          <p data-r="1" hidden>A task's time splits into running on a CPU and wanting to run but waiting on the runqueue; the latter is decided entirely by the CPU scheduler. <code>/proc/&lt;pid&gt;/schedstat</code> records both, and <code>perf sched latency</code> lists how long each wakeup waited. Reading these numbers means first knowing how the CPU scheduler trades latency against switching cost.</p>
+          <p data-r="2" hidden>Proportional share has a clean mathematical model, and EEVDF comes from a 1995 paper with proofs; the kernel, though, has to deal with integer arithmetic, tick granularity and the pressure of "never make existing users slower". This site runs the theoretical model next to the kernel implementation and draws the gap.</p>
         </div>
 
         <h2>Why Linux keeps rewriting its CPU scheduler</h2>
         <p>Each major rewrite fixed a problem the previous generation had exposed: with many tasks, the cost of picking got out of hand; heuristics that guessed which tasks were interactive were easily fooled; and pure fairness could not express latency needs. Click an era on the timeline to see what its design focused on.</p>
         <div class="widget" id="w-history"></div>
-        <details class="deep">
-          <summary>Looking back along this path</summary>
-          <p>Up to O(1), the CPU scheduler used heuristics to guess which tasks were interactive. CFS gave up guessing and aimed only for fairness, looking after interactive tasks with a rough wakeup bonus. EEVDF separated fairness from latency, and in v6.12 let tasks state their needs themselves. The quantity called lag has an interesting history too: <code>wait_runtime</code> in v2.6.23 recorded lag directly, it stopped existing explicitly once v2.6.24 switched to vruntime, and in v6.6 it came back as <code>vlag</code>.</p>
-        </details>
 
         <h2>How to use this site</h2>
         <div class="tour-cards three">
@@ -159,7 +151,7 @@
       <article class="card explain chapter" data-ch="problem" data-title="CPU scheduler 要解決什麼問題" data-q="只有一顆 CPU，該讓誰先執行？" data-title-en="What problem does a CPU scheduler solve" data-q-en="With only one CPU, who should run first?">
         <p>系統只有一顆 CPU，上面同時有好幾個 task（執行中的程式，以下都用 task 稱呼）。任何時刻只有一個 task 能在 CPU 上執行，其他想執行的 task 只能在 runqueue 裡排隊；還有一些 task 正在等待鍵盤輸入、磁碟或計時器，處於 sleep 狀態，暫時不需要 CPU。</p>
         <figure class="dg">
-          <svg viewBox="0 0 640 210" role="img" aria-label="程式的三種狀態與轉換">
+          <svg viewBox="0 0 640 210" role="img" aria-label="task 的三種狀態與轉換">
             <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-head"/></marker></defs>
             <rect class="dg-box run" x="250" y="14" width="140" height="44" rx="8"/>
             <text class="dg-t" x="320" y="34" text-anchor="middle">在跑</text>
@@ -366,7 +358,7 @@
       </article>
 
       <article class="card explain chapter" data-ch="o1" data-title="O(1)：優先權加時間片" data-q="不照比例分，只排先後順序，夠用嗎？" data-title-en="O(1): priorities plus time slices" data-q-en="Is ordering by priority, without proportional shares, good enough?">
-        <p><a class="chref" data-ref="lag"></a>有了衡量公平的尺，但 Linux 的 CPU scheduler 一開始並不是照比例分配 CPU 來設計的。2.6 的 O(1)（Ingo Molnar，2002 年）比較接近作業系統課本上的優先權排程：每個 task 有一個優先權和一段時間片（time slice），先挑優先權最高的，讓它跑完時間片再換人。這一章看它怎麼挑、怎麼分時間片，以及怎麼照顧 interactive task。</p>
+        <p><a class="chref" data-ref="lag"></a>有了衡量公平的尺，但 Linux 的 CPU scheduler 一開始並不是照比例分配 CPU 來設計的。2.6 的 O(1)（Ingo Molnar，2002 年）比較接近作業系統課本上的優先權排程：每個 task 有一個優先權和一段時間片（time slice），先挑優先權最高的，讓它跑完時間片再換人。</p>
 
         <h2>名字裡的 O(1)</h2>
         <p>先看它取代的 2.4（O(n)）。2.4 每次 <code>schedule()</code> 都把 runqueue 上的 task 全部走過一遍，用 <code>goodness()</code> 打分數，挑最高的：</p>
@@ -379,10 +371,10 @@
         <h2>task 多了會怎樣</h2>
         <p>讓 runqueue 上有 <span class="tex">n</span> 個一直要 CPU 的 task，量每次 <code>schedule()</code> 做了幾次比較。這裡的「一次」是模擬器的成本模型：算一次 <code>goodness()</code>、查一次 bitmap、在紅黑樹上走一層，各算一次。</p>
         <div class="tex-block">\text{cost}_{2.4} \approx n + 1, \qquad \text{cost}_{2.6.0} = 1</div>
-        <p>2.4 多出來的那一次是 prev。prev 還想跑時，先拿它當候選算一次 goodness，接著走整條 runqueue，而 prev 本身也在 runqueue 上。重算時間片的 <code>for_each_task</code> 也是 O(n)，但大約每 <span class="tex">n</span> 次挑選才發生一次，攤提下來每次只多一點。2.6.0 把「時間片用完、排到下一輪」的搬移放在 <code>scheduler_tick()</code> 裡做，<code>schedule()</code> 本身只剩查 bitmap。</p>
+        <p>2.4 每次挑選都要走過整條 runqueue；2.6.0 把「時間片用完、排到下一輪」的搬移放在 <code>scheduler_tick()</code> 裡做，<code>schedule()</code> 本身只剩查 bitmap。</p>
         <div class="widget" id="w-cost"></div>
-        <p class="try">橫軸每一格 task 數翻一倍。2.4 的成本跟著翻倍，所以線越往右越陡；2.6.0 是一條平線。按「放大」看後來的 CFS 和 EEVDF：它們把 task 放在紅黑樹上（<a class="chref" data-ref="cfs"></a>），成本隨 <span class="tex">\log n</span> 成長，每翻一倍只多一兩層，在這張圖上是直線。CFS 挑選時直接取快取的最左節點，成本花在把 prev 插回樹、把 next 拿出來；EEVDF 的 <code>pick_eevdf()</code> 要往下走樹，找 eligible 之中 deadline 最早的，所以挑選本身也隨 <span class="tex">\log n</span> 成長。</p>
-        <p class="fine">成本模型只數比較與走訪節點的次數，不是 CPU 時間。真實的 2.4 還有兩項成本本站沒有模擬：每走過一個 task 就要讀它的 <code>task_struct</code>，cache miss 隨 <span class="tex">n</span> 增加；多核時整條 runqueue 共用一把 lock。工作負載也是最壞的情況，<span class="tex">n</span> 個 task 全都 runnable，一般桌面上同時 runnable 的 task 不多。</p>
+        <p class="try">橫軸每一格 task 數翻一倍。2.4 的成本跟著翻倍，所以線越往右越陡；2.6.0 是一條平線。按「放大」看後來的 CFS 和 EEVDF：它們把 task 放在紅黑樹上（<a class="chref" data-ref="cfs"></a>），成本隨 <span class="tex">\log n</span> 成長，每翻一倍只多一兩層。</p>
+        <p class="fine">成本模型只數比較與走訪節點的次數，不是 CPU 時間。2.4 的 <span class="tex">n + 1</span> 多出來的那一次是 prev：它先被當成候選算一次，又在走 runqueue 時算一次。真實的 2.4 還有兩項成本本站沒有模擬：每走過一個 task 就要讀它的 <code>task_struct</code>，cache miss 隨 <span class="tex">n</span> 增加；多核時整條 runqueue 共用一把 lock。工作負載也是最壞的情況，<span class="tex">n</span> 個 task 全都 runnable，一般桌面上同時 runnable 的 task 不多。</p>
         <details class="deep">
           <summary>深入：2.4 的 counter 也偷偷照顧了 sleeper</summary>
           <p>2.4 重新發時間片時，用 <code>for_each_task</code> 走過系統上所有 task，連 sleep 中的也算：</p>
@@ -404,7 +396,7 @@
             <tr><td>19</td><td>139</td><td>10 ms</td></tr>
           </tbody>
         </table>
-        <p>真正拿來排序的不是 <code>static_prio</code>，而是在它上面加減 bonus 後的 <code>prio</code>，最後一節會講。</p>
+        <p>實際拿來排序的，是在 <code>static_prio</code> 上加減 bonus 之後的 <code>prio</code>，最後一節會講。</p>
 
         <h2>兩輪：active 與 expired</h2>
         <p>每個 runqueue 有兩個 <code>prio_array</code>。CPU scheduler 只從「這一輪」（active）挑。task 用完時間片時，<code>scheduler_tick()</code> 重算它的時間片和 <code>prio</code>，把它排到「下一輪」（expired）。等這一輪空了，<code>schedule()</code> 把兩個指標對調，下一輪就開始。對調指標是常數時間，所以 O(1) 不必像 2.4 那樣走過所有 task 重發時間片。</p>
@@ -432,7 +424,7 @@
         </details>
         <p class="fine">簡化：小圖裡三個 task 都不睡覺，C 的 bonus 是直接給的；實際上 <code>sleep_avg</code> 每跑一點就扣一點。也沒有畫 <code>TIMESLICE_GRANULARITY</code>：interactive task 的時間片會切成小段，跑完一段就排到同一級的隊尾，和同一級的 task 輪流。</p>
         <template lang="en">
-        <p><a class="chref" data-ref="lag"></a> gave us a ruler for fairness, but the Linux CPU scheduler was not originally designed to divide the CPU proportionally. The O(1) scheduler of 2.6 (Ingo Molnar, 2002) is closer to the priority scheduling of OS textbooks: each task has a priority and a time slice, the highest priority is picked first and runs out its time slice before the next one gets a turn. This chapter looks at how it picks, how it hands out time slices, and how it looks after interactive tasks.</p>
+        <p><a class="chref" data-ref="lag"></a> gave us a ruler for fairness, but the Linux CPU scheduler was not originally designed to divide the CPU proportionally. The O(1) scheduler of 2.6 (Ingo Molnar, 2002) is closer to the priority scheduling of OS textbooks: each task has a priority and a time slice, the highest priority is picked first and runs out its time slice before the next one gets a turn.</p>
 
         <h2>The O(1) in the name</h2>
         <p>First, the 2.4 scheduler it replaced (O(n)). On every <code>schedule()</code>, 2.4 walks all tasks on the runqueue, scores each with <code>goodness()</code> and picks the highest:</p>
@@ -445,10 +437,10 @@
         <h2>What happens with many tasks</h2>
         <p>Put <span class="tex">n</span> tasks that always want the CPU on the runqueue and count the comparisons each <code>schedule()</code> makes. "One step" here is the simulator's cost model: one <code>goodness()</code> call, one bitmap lookup, or one level of a red-black tree each count as one.</p>
         <div class="tex-block">\text{cost}_{2.4} \approx n + 1, \qquad \text{cost}_{2.6.0} = 1</div>
-        <p>The extra one in 2.4 is prev. When prev still wants to run, its goodness is computed first as a candidate, then the whole runqueue is walked, and prev is on the runqueue too. The <code>for_each_task</code> loop that recalculates time slices is also O(n), but it happens only about once every <span class="tex">n</span> picks, so amortized it adds only a little to each. 2.6.0 moves "time slice used up, move to the next round" into <code>scheduler_tick()</code>, leaving <code>schedule()</code> itself with just a bitmap lookup.</p>
+        <p>Every pick in 2.4 walks the whole runqueue; 2.6.0 moves "time slice used up, move to the next round" into <code>scheduler_tick()</code>, leaving <code>schedule()</code> itself with just a bitmap lookup.</p>
         <div class="widget" id="w-cost"></div>
-        <p class="try">Each step on the horizontal axis doubles the number of tasks. The cost of 2.4 doubles along with it, so the line gets steeper to the right; 2.6.0 is flat. Press "Zoom in" to see the later CFS and EEVDF: they keep tasks in a red-black tree (<a class="chref" data-ref="cfs"></a>), so the cost grows with <span class="tex">\log n</span>, one or two more levels per doubling, which is a straight line on this chart. CFS takes the cached leftmost node when picking, so its cost is in putting prev back into the tree and taking next out; EEVDF's <code>pick_eevdf()</code> has to walk down the tree to find the earliest deadline among the eligible tasks, so picking itself also grows with <span class="tex">\log n</span>.</p>
-        <p class="fine">The cost model counts only comparisons and nodes visited, not CPU time. Real 2.4 had two more costs this site does not simulate: each task walked means reading its <code>task_struct</code>, so cache misses grow with <span class="tex">n</span>; and on multiple cores the whole runqueue shares one lock. The workload is also the worst case, with all <span class="tex">n</span> tasks runnable; on a typical desktop few tasks are runnable at the same time.</p>
+        <p class="try">Each step on the horizontal axis doubles the number of tasks. The cost of 2.4 doubles along with it, so the line gets steeper to the right; 2.6.0 is flat. Press "Zoom in" to see the later CFS and EEVDF: they keep tasks in a red-black tree (<a class="chref" data-ref="cfs"></a>), so the cost grows with <span class="tex">\log n</span>, one or two more levels per doubling.</p>
+        <p class="fine">The cost model counts only comparisons and nodes visited, not CPU time. The extra one in 2.4's <span class="tex">n + 1</span> is prev: it is scored once as a candidate and again while walking the runqueue. Real 2.4 had two more costs this site does not simulate: each task walked means reading its <code>task_struct</code>, so cache misses grow with <span class="tex">n</span>; and on multiple cores the whole runqueue shares one lock. The workload is also the worst case, with all <span class="tex">n</span> tasks runnable; on a typical desktop few tasks are runnable at the same time.</p>
         <details class="deep">
           <summary>Deeper: the 2.4 counter quietly looked after sleepers too</summary>
           <p>When 2.4 hands out new time slices, <code>for_each_task</code> walks every task in the system, sleeping ones included:</p>
@@ -501,7 +493,7 @@
       </article>
 
       <article class="card explain chapter" data-ch="why-o1" data-title="為什麼離開 O(1)" data-q="挑選已經是常數時間了，為什麼還要換掉？" data-title-en="Why Linux moved on from O(1)" data-q-en="Picking was already constant time, so why replace it?">
-        <p>O(1) 解決的是 2.4 的成本問題，這件事它做得很好。它被換掉，原因在上一章的最後一節：它得猜誰是 interactive。這一章先算出它怎麼被騙，再看為了防騙補上的規則，最後是 2007 年 CFS 登場時怎麼說。</p>
+        <p>O(1) 解決的是 2.4 的成本問題，這件事它做得很好。它被換掉，原因在上一章的最後一節：它得猜誰是 interactive。</p>
 
         <h2>sleep_avg 怎麼加、怎麼扣</h2>
         <p>task 醒來時，<code>recalc_task_prio()</code> 把睡眠時間 <span class="tex">s</span> 加進 <code>sleep_avg</code>，但先乘上一個倍數，<code>sleep_avg</code> 越低，倍數越大：</p>
@@ -513,11 +505,16 @@
         <h2>用掉 75% 的 CPU，還算 interactive</h2>
         <p>一個 task 重複「跑 <span class="tex">r</span>、睡 <span class="tex">s</span>」。<code>CURRENT_BONUS</code> 是 <span class="tex">b</span> 時，一次睡眠加 <span class="tex">s\,(10 - b)</span>，一次執行扣 <span class="tex">r</span>。加的比扣的多，<code>sleep_avg</code> 就往上爬；爬到加的不再比扣的多，就停住。打平的地方是</p>
         <div class="tex-block">s\,(10 - b) = r \quad\Longrightarrow\quad b^{*} = 10 - \frac{r}{s}</div>
-        <p><code>CURRENT_BONUS</code> 是整數，所以 <code>sleep_avg</code> 會卡在 <span class="tex">\lceil b^{*} \rceil</span> 那一級的下緣上下擺動：剛睡醒時在 <span class="tex">\lceil b^{*} \rceil</span>，跑著跑著掉到 <span class="tex">\lfloor b^{*} \rfloor</span>。時間片多半是在跑的時候用完的，那時要 <span class="tex">\lfloor b^{*} \rfloor \ge 7</span>（上一章 nice 0 的 bonus ≥ +2）才能留在這一輪：</p>
+        <p>nice 0 的 task 要被當成 interactive，需要 bonus ≥ +2，也就是 <code>CURRENT_BONUS</code> ≥ 7（上一章）。代入 <span class="tex">b^{*}</span>：</p>
         <div class="tex-block">10 - \frac{r}{s} \ge 7 \;\Longleftrightarrow\; r \le 3s \;\Longleftrightarrow\; \frac{r}{r + s} \le 75\%</div>
-        <p>也就是說，只要每跑 3ms 至少睡 1ms，一個用掉四分之三 CPU 的 task 也能享有 interactive 的全部優待。醒來時的門檻更鬆：只要 <span class="tex">\lceil b^{*} \rceil \ge 7</span>，也就是 <span class="tex">r &lt; 4s</span>，用掉不到 80% 的 task 睡醒時都算 interactive。情境 3 的 cheat 每跑 2.3ms 睡 0.83ms，<span class="tex">r/s \approx 2.77</span>，<span class="tex">b^{*} \approx 7.23</span>，在 7 和 8 之間擺動，兩個門檻都過了。</p>
+        <p>只要每跑 3ms 至少睡 1ms，一個用掉四分之三 CPU 的 task 也能享有 interactive 的全部優待。情境 3 的 cheat 每跑 2.3ms 睡 0.83ms，<span class="tex">r/s \approx 2.77</span>，<span class="tex">b^{*} \approx 7.23</span>，過了門檻。</p>
         <div class="widget" id="w-sleepavg"></div>
-        <p class="try">按「cheat」，再把「每次睡」慢慢拖小：低於 0.77ms（<span class="tex">2.3 / 3</span>）時，跑到一半就會掉出 interactive 的區域；低於 0.58ms（<span class="tex">2.3 / 4</span>），連剛睡醒時也不算了。按「跑 3、睡 0.8」看兩者之間的情況：<span class="tex">r/s = 3.75</span>，剛睡醒時 bonus +2，跑著跑著掉到 +1。</p>
+        <p class="try">按「cheat」，再把「每次睡」慢慢拖小：低於 0.77ms（<span class="tex">2.3 / 3</span>）時，跑到一半就會掉出 interactive 的區域。</p>
+        <details class="deep">
+          <summary>深入：bonus 是整數，門檻其實有兩個</summary>
+          <p><code>CURRENT_BONUS</code> 是整數，所以 <code>sleep_avg</code> 會卡在 <span class="tex">\lceil b^{*} \rceil</span> 那一級的下緣上下擺動：剛睡醒時在 <span class="tex">\lceil b^{*} \rceil</span>，跑著跑著掉到 <span class="tex">\lfloor b^{*} \rfloor</span>。時間片多半是在跑的時候用完的，所以「留在這一輪」看的是 <span class="tex">\lfloor b^{*} \rfloor \ge 7</span>，也就是上面的 <span class="tex">r \le 3s</span>。醒來時能不能搶占看的是 <span class="tex">\lceil b^{*} \rceil \ge 7</span>，也就是 <span class="tex">r &lt; 4s</span>：用掉不到 80% 的 task 睡醒時都算 interactive。cheat 的 <span class="tex">b^{*} \approx 7.23</span>，在 7 和 8 之間擺動，兩個門檻都過了。</p>
+          <p>在小圖上把「每次睡」拖到 0.58ms（<span class="tex">2.3 / 4</span>）以下，連剛睡醒時也不算了。按「跑 3、睡 0.8」看兩者之間的情況：<span class="tex">r/s = 3.75</span>，剛睡醒時 bonus +2，跑著跑著掉到 +1。</p>
+        </details>
         <p>被判定為 interactive 之後，cheat 醒來能打斷 cc（prio 117–118 比 125 優先），時間片用完又留在這一輪。模擬頁情境 3 跑 2 秒，cheat 拿到的 CPU：</p>
         <table class="mini eq-ex">
           <thead><tr><th></th><th>cheat 的 CPU 比例</th></tr></thead>
@@ -529,7 +526,7 @@
             <tr><td>CFS v2.6.24</td><td><span data-sim="cheat cfs-v2.6.24 cheat.share">32.7%</span></td></tr>
           </tbody>
         </table>
-        <p>關掉 <code>TASK_INTERACTIVE</code>，cheat 時間片用完就得去下一輪，比例回到三分之一左右，可見被騙走的主要是「用完時間片不必等下一輪」這項特權。關掉 <code>sleep_avg</code> 則矯枉過正：cheat 是不會被騙了，但真正的 interactive task 也失去照顧，情境 4 的 audio 平均要等 <span data-sim="latency o1-v2.6.0 -sleep_avg audio.lat">189ms</span>，只拿到 <span data-sim="latency o1-v2.6.0 -sleep_avg audio.share">0.17%</span>。O(1) 照顧 interactive task 的手段只有這一個，拿不掉，只能繼續補。<a href="#/sim/cheat">到模擬頁看情境 3 →</a></p>
+        <p>關掉 <code>TASK_INTERACTIVE</code>，cheat 時間片用完就得去下一輪，比例回到三分之一左右，所以被騙走的主要是「用完時間片不必等下一輪」這項特權。關掉 <code>sleep_avg</code> 則矯枉過正：cheat 是不會被騙了，但真正的 interactive task 也失去照顧，情境 4 的 audio 平均要等 <span data-sim="latency o1-v2.6.0 -sleep_avg audio.lat">189ms</span>，只拿到 <span data-sim="latency o1-v2.6.0 -sleep_avg audio.share">0.17%</span>。O(1) 照顧 interactive task 的手段只有這一個，拿不掉，只能繼續補。<a href="#/sim/cheat">到模擬頁看情境 3 →</a></p>
 
         <h2>越補越多的規則</h2>
         <p>2.6.0 的 <code>kernel/sched.c</code> 開頭寫著 “2003-09-03 Interactivity tuning by Con Kolivas.”。光是 <code>recalc_task_prio()</code> 和 <code>schedule()</code> 周圍，就有這些規則，每一條都在處理某一種被誤判的情況：</p>
@@ -573,7 +570,7 @@
           </ul>
         </details>
         <template lang="en">
-        <p>O(1) solved the cost problem of 2.4, and it did that well. It was replaced because of the last section of the previous chapter: it had to guess who was interactive. This chapter first works out how it can be fooled, then looks at the rules added to prevent that, and finally at what was said when CFS arrived in 2007.</p>
+        <p>O(1) solved the cost problem of 2.4, and it did that well. It was replaced because of the last section of the previous chapter: it had to guess who was interactive.</p>
 
         <h2>How sleep_avg goes up and down</h2>
         <p>When a task wakes up, <code>recalc_task_prio()</code> adds the sleep time <span class="tex">s</span> to <code>sleep_avg</code>, but first multiplies it by a factor that is larger the lower <code>sleep_avg</code> is:</p>
@@ -585,11 +582,16 @@
         <h2>Using 75% of the CPU and still interactive</h2>
         <p>A task repeats "run <span class="tex">r</span>, sleep <span class="tex">s</span>". With <code>CURRENT_BONUS</code> at <span class="tex">b</span>, one sleep adds <span class="tex">s\,(10 - b)</span> and one run subtracts <span class="tex">r</span>. While more is added than subtracted, <code>sleep_avg</code> climbs; it stops once that is no longer so. The break-even point is</p>
         <div class="tex-block">s\,(10 - b) = r \quad\Longrightarrow\quad b^{*} = 10 - \frac{r}{s}</div>
-        <p><code>CURRENT_BONUS</code> is an integer, so <code>sleep_avg</code> gets stuck oscillating around the lower edge of level <span class="tex">\lceil b^{*} \rceil</span>: right after waking it is at <span class="tex">\lceil b^{*} \rceil</span>, and as it runs it drops to <span class="tex">\lfloor b^{*} \rfloor</span>. Time slices mostly run out while the task is running, and at that point it needs <span class="tex">\lfloor b^{*} \rfloor \ge 7</span> (bonus ≥ +2 for nice 0, from the previous chapter) to stay in this round:</p>
+        <p>For a nice 0 task to count as interactive it needs bonus ≥ +2, that is <code>CURRENT_BONUS</code> ≥ 7 (previous chapter). Substituting <span class="tex">b^{*}</span>:</p>
         <div class="tex-block">10 - \frac{r}{s} \ge 7 \;\Longleftrightarrow\; r \le 3s \;\Longleftrightarrow\; \frac{r}{r + s} \le 75\%</div>
-        <p>In other words, as long as it sleeps at least 1ms for every 3ms it runs, a task using three quarters of the CPU gets all the privileges of an interactive task. The threshold on wakeup is even looser: it only needs <span class="tex">\lceil b^{*} \rceil \ge 7</span>, that is <span class="tex">r &lt; 4s</span>, so any task using under 80% counts as interactive when it wakes up. In scenario 3, cheat runs 2.3ms and sleeps 0.83ms, so <span class="tex">r/s \approx 2.77</span> and <span class="tex">b^{*} \approx 7.23</span>; it oscillates between 7 and 8 and passes both thresholds.</p>
+        <p>As long as it sleeps at least 1ms for every 3ms it runs, a task using three quarters of the CPU gets all the privileges of an interactive task. In scenario 3, cheat runs 2.3ms and sleeps 0.83ms, so <span class="tex">r/s \approx 2.77</span> and <span class="tex">b^{*} \approx 7.23</span>, past the threshold.</p>
         <div class="widget" id="w-sleepavg"></div>
-        <p class="try">Press "cheat", then slowly drag "sleep each time" down: below 0.77ms (<span class="tex">2.3 / 3</span>) the task drops out of the interactive zone halfway through each run; below 0.58ms (<span class="tex">2.3 / 4</span>) it no longer counts even right after waking. Press "run 3, sleep 0.8" for the case in between: <span class="tex">r/s = 3.75</span>, the bonus is +2 right after waking and drops to +1 while running.</p>
+        <p class="try">Press "cheat", then slowly drag "sleep each time" down: below 0.77ms (<span class="tex">2.3 / 3</span>) the task drops out of the interactive zone halfway through each run.</p>
+        <details class="deep">
+          <summary>Deeper: the bonus is an integer, so there are really two thresholds</summary>
+          <p><code>CURRENT_BONUS</code> is an integer, so <code>sleep_avg</code> gets stuck oscillating around the lower edge of level <span class="tex">\lceil b^{*} \rceil</span>: right after waking it is at <span class="tex">\lceil b^{*} \rceil</span>, and as it runs it drops to <span class="tex">\lfloor b^{*} \rfloor</span>. Time slices mostly run out while the task is running, so "staying in this round" depends on <span class="tex">\lfloor b^{*} \rfloor \ge 7</span>, which is the <span class="tex">r \le 3s</span> above. Whether it can preempt on wakeup depends on <span class="tex">\lceil b^{*} \rceil \ge 7</span>, that is <span class="tex">r &lt; 4s</span>: any task using under 80% counts as interactive when it wakes up. cheat's <span class="tex">b^{*} \approx 7.23</span> oscillates between 7 and 8 and passes both thresholds.</p>
+          <p>Drag "sleep each time" below 0.58ms (<span class="tex">2.3 / 4</span>) in the chart and it no longer counts even right after waking. Press "run 3, sleep 0.8" for the case in between: <span class="tex">r/s = 3.75</span>, the bonus is +2 right after waking and drops to +1 while running.</p>
+        </details>
         <p>Once judged interactive, cheat can interrupt cc when it wakes up (prio 117–118 beats 125), and stays in this round when its time slice runs out. CPU share cheat gets in 2 seconds of scenario 3 on the Simulate page:</p>
         <table class="mini eq-ex">
           <thead><tr><th></th><th>cheat's CPU share</th></tr></thead>
@@ -743,15 +745,14 @@
       </article>
 
       <article class="card explain chapter" data-ch="why" data-title="為什麼離開 CFS" data-q="CFS 已經很公平了，為什麼還要換掉？" data-title-en="Why Linux moved on from CFS" data-q-en="CFS was already fair, so why replace it?">
-        <p>先說清楚「離開」的範圍。v6.6 換掉的是 CFS 挑選、放置與搶占的規則，<code>sched_entity</code>、vruntime、紅黑樹、<code>kernel/sched/fair.c</code> 和 cgroup 的群組排程都還在；被拿掉的是「選 vruntime 最小的」這條規則，以及外面那一圈為了照顧延遲而長出來的 heuristics。</p>
-        <p>問題也不在公平。上一章推過，vruntime 相等就是公平，本站情境 5 跑 2 秒，三個 task 的 CPU 比例和理論值相差都不到 0.2 個百分點。CFS 的麻煩在於延遲沒有正式的位置，以下照 mailing list 上的討論，把理由一個一個拆開來看。</p>
+        <p>v6.6 換掉的是 CFS 挑選、放置與搶占的規則；<code>sched_entity</code>、vruntime、紅黑樹和 cgroup 的群組排程都還在。問題也不在公平：本站情境 5 跑 2 秒，三個 task 的 CPU 比例和理論值相差都不到 0.2 個百分點。CFS 的麻煩在於延遲沒有自己的參數。</p>
 
         <h2>只有一個參數：權重</h2>
         <p>Peter Zijlstra 在合併進 kernel 的 EEVDF commit 裡，第一句話就是：</p>
         <blockquote>Where CFS is currently a WFQ based scheduler with only a single knob, the weight. The addition of a second, latency oriented parameter, makes something like WF2Q or EEVDF based a much better fit.</blockquote>
         <p>回頭看<a class="chref" data-ref="cfs"></a>的式子，CFS 裡 task 唯一能影響的是 vruntime 前進的斜率：</p>
         <div class="tex-block">\Delta v_i = \Delta t \times \frac{1024}{w_i}</div>
-        <p>nice 改變的是 <span class="tex">w_i</span>，也就是長期能拿到多少 CPU，而不是醒來後多快能執行。LWN 的說法是 “nice values (priorities) can be used to give a process more CPU time, but that is not the same thing.”。試想一個 audio task，它每 5ms 只需要一點點 CPU，但要準時；把它的 nice 調低，它會拿到更多用不完的份額，延遲卻沒有直接的保證。EEVDF 多了第二個參數 <span class="tex">r_i</span>（request，也就是 slice），延遲由 deadline 決定，和權重分開：</p>
+        <p>nice 改變的是 <span class="tex">w_i</span>，也就是長期能拿到多少 CPU，而不是醒來後多快能執行。audio 每 5ms 只需要一點點 CPU，但要準時；調低它的 nice，只會多給它用不完的份額。EEVDF 多了第二個參數 <span class="tex">r_i</span>（request，也就是 slice），延遲由 deadline 決定，和權重分開：</p>
         <div class="tex-block">d_i = v_i + r_i \times \frac{1024}{w_i}</div>
         <table class="mini eq-ex">
           <thead><tr><th></th><th>CFS</th><th>EEVDF</th></tr></thead>
@@ -773,29 +774,21 @@
             <tr><td><code>LAST_BUDDY</code></td><td>搶占後優先讓剛被換下的 task 回來，為了 cache 區域性</td><td>移除（<code>NEXT_BUDDY</code> 留著，預設關閉）</td></tr>
           </tbody>
         </table>
-        <p>這些規則各自都有道理，例如 v6.5 的註解寫 <code>GENTLE_FAIR_SLEEPERS</code> 是 “Only give sleepers 50% of their service deficit”。但它們疊在一起就很難分析：補償送多少、門檻設多大，都是調出來的經驗值，彼此還會互相影響。光是喚醒補償，從 v2.6.24 的 20ms 到 v6.5 的 <span class="tex">6\,\text{ms} \times \tfrac{1}{2} = 3\,\text{ms}</span>（單核時），數字就一路在變。</p>
-        <p>本站量到的結果也說明了這種補償有多粗：情境 2 跑 1 秒，CFS v2.6.24 下 editor 相對 GPS 的 lag 累積到 <span data-sim="interactive cfs-v2.6.24 @1s editor.lag">−74.4ms</span>，而且 editor 每次只睡 8.73ms，前幾次醒來 vruntime 一路往左漂，之後每次醒來都貼著 −20ms 的上限。補償不管 task 睡前是被欠還是多拿，一律照送。Zijlstra 在第一版 EEVDF patch 的 cover letter 寫的就是想刪掉這些程式碼：“if we can pull this off we can delete a whole much of icky heuristics code”。最後合併的 commit「sched/fair: Commit to EEVDF」只有兩句說明：</p>
+        <p>每條規則各有道理，但補償送多少、門檻設多大都是調出來的經驗值，彼此還會互相影響。光是喚醒補償，就從 v2.6.24 的 20ms 變到 v6.5 的 <span class="tex">6\,\text{ms} \times \tfrac{1}{2} = 3\,\text{ms}</span>（單核時）。補償也不看 task 睡前是被欠還是多拿：情境 2 跑 1 秒，CFS v2.6.24 下 editor 相對 GPS 的 lag 累積到 <span data-sim="interactive cfs-v2.6.24 @1s editor.lag">−74.4ms</span>。最後合併的 commit「sched/fair: Commit to EEVDF」只有兩句說明：</p>
         <blockquote>EEVDF is a better defined scheduling policy, as a result it has less heuristics/tunables. There is no compelling reason to keep CFS around.</blockquote>
 
-        <h2>先試過的路：latency-nice</h2>
-        <p>在 EEVDF 之前，社群已經有一套讓 task 表達延遲需求的 patch：Parth Shah 加入 per-task 的 latency-nice 屬性，Vincent Guittot 加入 <code>latency_offset</code>，讓延遲敏感的 task 醒來時可以插隊。這套 patch 能用，但做法是在 CFS 旁邊再維護一棵依延遲排序的樹。Zijlstra 的回應是：</p>
-        <blockquote>Ever since looking at the latency-nice patches, I've wondered if EEVDF would not make more sense</blockquote>
-        <p>他在同一封信裡也直說 “I really dislike the dual tree”，不喜歡為了延遲另外維護一棵樹。</p>
-        <p>他的判斷是：與其在只有一個參數的 CFS 外面再加一層延遲機制，不如換成本來就有兩個參數的演算法。EEVDF 出自 1995 年 Stoica 與 Abdel-Wahab 的論文，lag 有證明過的上下界（<a class="chref" data-ref="lag"></a>），搶占的規則也前後一致：tick 時看 slice 用完沒，喚醒時重新挑一次看 deadline（<a class="chref" data-ref="preempt"></a>），不再需要 wakeup granularity 這類門檻。</p>
-
-        <h2>代價：真正的公平讓一些 workload 變慢</h2>
-        <p>換掉 heuristics 不是沒有代價。第二版 patch 原本想保留類似 sleeper bonus 的放置方式（<code>PLACE_BONUS</code>），Zijlstra 形容它是 “a mixed bag of pain”：EEVDF 照權重算，一個 100% 忙碌的 parent 和一個 50% 忙碌的 child 會分到 67% / 33%，而 CFS 的 sleeper bonus 讓它們拿到 50% / 50%。stress-futex、stress-nanosleep 這類 benchmark 原本受惠於 CFS 多送的那份 CPU，換成 EEVDF 就變慢；可是保留 bonus，又會把 task 放得太靠左，弄壞 hackbench 和 latency-nice。最後 bonus 沒有留下。</p>
-        <p>各方的測試結果也是有贏有輸。Chen Yu 量到 schbench 的 95 百分位延遲降了七、八成；IBM 的 Shrikanth Hegde 在 POWER 上量到 daytrader 的吞吐量多了 7%～9%，但「4 X Shell Scripts」少了 53%，他自己標註 “This is a concerning one.”。第三版的 cover letter 總結是 “what was found was better latency and smaller variance”。也就是說，延遲和穩定度變好了，部分仰賴 sleeper 補償的吞吐量型 workload 付了代價，這和<a class="chref" data-ref="tradeoff"></a>的取捨是同一件事。</p>
-
         <h2>介面：從 latency-nice 到 slice</h2>
-        <p>第三版時有人反對 latency-nice 這個介面，Zijlstra 改提「直接讓 task 宣告 slice 長度」，用 <code>sched_attr::sched_runtime</code> 傳進來。v6.6 合併的是沒有這個介面的版本，所以 v6.6 裡大家的 slice 都是 0.75ms，<a class="chref" data-ref="eevdf"></a>會看到這讓 audio 的 deadline 不會比較早。per-task slice 要到 v6.12 才進來，而且光有它還不夠，要同時補上 <code>PREEMPT_SHORT</code> 和 <code>DELAY_DEQUEUE</code>，短 slice 才有效果（<a class="chref" data-ref="slice"></a>）。</p>
+        <p>EEVDF 之前，社群已有讓 task 表達延遲需求的 latency-nice patch，做法是在 CFS 旁邊再維護一棵依延遲排序的樹。Zijlstra 不想要這棵多出來的樹（“I really dislike the dual tree”），改成換一個本來就有兩個參數的演算法：EEVDF 的 lag 有證明過的上下界（<a class="chref" data-ref="lag"></a>），搶占規則也前後一致（<a class="chref" data-ref="preempt"></a>），不需要 wakeup granularity 這類門檻。</p>
+        <p>延遲的介面後來從 latency-nice 改成「讓 task 直接宣告 slice」（<code>sched_attr::sched_runtime</code>），但 v6.6 合併的是沒有這個介面的版本，大家的 slice 都是 0.75ms，<a class="chref" data-ref="eevdf"></a>會看到這讓 audio 的 deadline 不會比較早。per-task slice 到 v6.12 才進來，而且要同時補上 <code>PREEMPT_SHORT</code> 和 <code>DELAY_DEQUEUE</code> 才有效果（<a class="chref" data-ref="slice"></a>）。</p>
 
         <details class="deep">
-          <summary>深入：mailing list 上的時間線</summary>
+          <summary>深入：代價，以及 mailing list 上的時間線</summary>
+          <p>換掉 heuristics 不是沒有代價。第二版 patch 原本想保留類似 sleeper bonus 的放置方式（<code>PLACE_BONUS</code>），Zijlstra 形容它是 “a mixed bag of pain”：照權重算，一個 100% 忙碌的 parent 和一個 50% 忙碌的 child 分到 67% / 33%，CFS 的 sleeper bonus 則讓它們拿到 50% / 50%。stress-futex、stress-nanosleep 這類 benchmark 因此變慢；保留 bonus 又會弄壞 hackbench 和 latency-nice。最後 bonus 沒有留下。</p>
+          <p>各方的測試有贏有輸：Chen Yu 量到 schbench 的 95 百分位延遲降了七、八成；Shrikanth Hegde 在 POWER 上量到 daytrader 的吞吐量多了 7%～9%，「4 X Shell Scripts」卻少了 53%。第三版的 cover letter 總結是 “what was found was better latency and smaller variance”，這和<a class="chref" data-ref="tradeoff"></a>的取捨是同一件事。</p>
           <ul>
-            <li>2023-03-06，v1「sched: EEVDF using latency-nice」：EEVDF 是 CFS 旁邊的一個 <code>sched_feat</code> 選項，benchmark “a bunch of wins and losses, but nothing that indicates a total fail”。</li>
+            <li>2023-03-06，v1「sched: EEVDF using latency-nice」：EEVDF 是 CFS 旁邊的一個 <code>sched_feat</code> 選項。</li>
             <li>2023-03-28，v2：“it now fully replaces CFS”，加入 lag based placement（v6.6 的 <code>vlag</code>），<code>PLACE_BONUS</code> 的問題浮現。</li>
-            <li>2023-05-31，v3「EEVDF and latency-nice and/or slice-attr」：修正 tick 搶占，提出用 <code>sched_attr</code> 宣告 slice 的替代介面。</li>
+            <li>2023-05-31，v3「EEVDF and latency-nice and/or slice-attr」：修正 tick 搶占，提出用 <code>sched_attr</code> 宣告 slice。</li>
             <li>2023-10，v6.6 發布：EEVDF 取代 CFS 的挑選規則，沒有 per-task slice。</li>
             <li>2024-04，RFC「sched/fair: Complete EEVDF」：custom slice、<code>DELAY_DEQUEUE</code> 等，後來進入 v6.12。</li>
           </ul>
@@ -814,15 +807,14 @@
           </ul>
         </details>
         <template lang="en">
-        <p>First, what "moving on" covers. v6.6 replaced the rules CFS used for picking, placement and preemption. <code>sched_entity</code>, vruntime, the red-black tree, <code>kernel/sched/fair.c</code> and cgroup group scheduling are all still there. What was removed is the rule "pick the smallest vruntime" and the ring of heuristics that had grown around it to look after latency.</p>
-        <p>Fairness was not the problem either. The previous chapter showed that equal vruntime is fairness, and in 2 seconds of scenario 5 on this site, the CPU shares of all three tasks are within 0.2 percentage points of the theoretical values. The trouble with CFS is that latency has no proper place in it. Following the mailing-list discussions, this chapter takes the reasons apart one at a time.</p>
+        <p>v6.6 replaced the rules CFS used for picking, placement and preemption; <code>sched_entity</code>, vruntime, the red-black tree and cgroup group scheduling are all still there. Fairness was not the problem either: in 2 seconds of scenario 5 on this site, the CPU shares of all three tasks are within 0.2 percentage points of the theoretical values. The trouble with CFS is that latency has no parameter of its own.</p>
 
         <h2>Only one knob: the weight</h2>
         <p>In the EEVDF commit merged into the kernel, the first sentence Peter Zijlstra wrote is:</p>
         <blockquote>Where CFS is currently a WFQ based scheduler with only a single knob, the weight. The addition of a second, latency oriented parameter, makes something like WF2Q or EEVDF based a much better fit.</blockquote>
         <p>Looking back at the formula in <a class="chref" data-ref="cfs"></a>, the only thing a task can influence in CFS is the slope at which its vruntime advances:</p>
         <div class="tex-block">\Delta v_i = \Delta t \times \frac{1024}{w_i}</div>
-        <p>nice changes <span class="tex">w_i</span>, that is, how much CPU the task gets in the long run, not how quickly it runs after waking. As LWN put it, “nice values (priorities) can be used to give a process more CPU time, but that is not the same thing.” Think of an audio task that needs only a little CPU every 5ms but needs it on time. Lowering its nice value gives it a larger share it cannot use, with no direct guarantee on latency. EEVDF adds a second parameter <span class="tex">r_i</span> (the request, that is, the slice), and latency is decided by the deadline, separately from the weight:</p>
+        <p>nice changes <span class="tex">w_i</span>, that is, how much CPU the task gets in the long run, not how quickly it runs after waking. audio needs only a little CPU every 5ms but needs it on time; lowering its nice value only gives it a larger share it cannot use. EEVDF adds a second parameter <span class="tex">r_i</span> (the request, that is, the slice), and latency is decided by the deadline, separately from the weight:</p>
         <div class="tex-block">d_i = v_i + r_i \times \frac{1024}{w_i}</div>
         <table class="mini eq-ex">
           <thead><tr><th></th><th>CFS</th><th>EEVDF</th></tr></thead>
@@ -844,29 +836,21 @@
             <tr><td><code>LAST_BUDDY</code></td><td>After a preemption, prefer letting the task just switched out come back, for cache locality</td><td>Removed (<code>NEXT_BUDDY</code> stays, off by default)</td></tr>
           </tbody>
         </table>
-        <p>Each rule has its reasons; the v6.5 comment, for example, says <code>GENTLE_FAIR_SLEEPERS</code> is there to “Only give sleepers 50% of their service deficit”. Stacked together, though, they are hard to analyse: how big the bonus is and where the thresholds sit are tuned empirical values, and they interact with each other. The wakeup bonus alone went from 20ms in v2.6.24 to <span class="tex">6\,\text{ms} \times \tfrac{1}{2} = 3\,\text{ms}</span> in v6.5 (on a single core), changing all along the way.</p>
-        <p>What this site measures shows how crude this kind of bonus is: in 1 second of scenario 2 under CFS v2.6.24, the editor's lag relative to GPS accumulates to <span data-sim="interactive cfs-v2.6.24 @1s editor.lag">−74.4ms</span>, and although the editor only ever sleeps 8.73ms, its vruntime drifts left over the first few wakeups, and after that every wakeup lands right at the −20ms cap. The bonus is handed out regardless of whether the task was owed or had taken extra before sleeping. Deleting this code is exactly what Zijlstra wrote about in the cover letter of the first EEVDF patch set: “if we can pull this off we can delete a whole much of icky heuristics code”. The commit finally merged, "sched/fair: Commit to EEVDF", explains itself in two sentences:</p>
+        <p>Each rule has its reasons, but how big the bonus is and where the thresholds sit are tuned empirical values that interact with each other. The wakeup bonus alone went from 20ms in v2.6.24 to <span class="tex">6\,\text{ms} \times \tfrac{1}{2} = 3\,\text{ms}</span> in v6.5 (on a single core). The bonus also ignores whether the task was owed or had taken extra before sleeping: in 1 second of scenario 2 under CFS v2.6.24, the editor's lag relative to GPS accumulates to <span data-sim="interactive cfs-v2.6.24 @1s editor.lag">−74.4ms</span>. The commit finally merged, "sched/fair: Commit to EEVDF", explains itself in two sentences:</p>
         <blockquote>EEVDF is a better defined scheduling policy, as a result it has less heuristics/tunables. There is no compelling reason to keep CFS around.</blockquote>
 
-        <h2>The road tried first: latency-nice</h2>
-        <p>Before EEVDF, the community already had a set of patches letting tasks express latency needs: Parth Shah added a per-task latency-nice attribute, and Vincent Guittot added <code>latency_offset</code> so that latency-sensitive tasks could jump the queue on waking. The patches worked, but they did so by maintaining a second tree, sorted by latency, next to CFS. Zijlstra's response was:</p>
-        <blockquote>Ever since looking at the latency-nice patches, I've wondered if EEVDF would not make more sense</blockquote>
-        <p>In the same message he also said plainly “I really dislike the dual tree”: he did not like maintaining a separate tree just for latency.</p>
-        <p>His judgement was that rather than adding another layer of latency mechanisms around a one-knob CFS, it was better to switch to an algorithm that has two parameters to begin with. EEVDF comes from the 1995 paper by Stoica and Abdel-Wahab; its lag has proven bounds (<a class="chref" data-ref="lag"></a>), and its preemption rules are consistent: at the tick, check whether the slice is used up; on wakeup, pick again and look at deadlines (<a class="chref" data-ref="preempt"></a>), with no need for thresholds like wakeup granularity.</p>
-
-        <h2>The price: true fairness made some workloads slower</h2>
-        <p>Replacing the heuristics was not free. The second version of the patch set originally tried to keep a placement similar to the sleeper bonus (<code>PLACE_BONUS</code>), which Zijlstra described as “a mixed bag of pain”. EEVDF goes by weight, so a 100% busy parent and a 50% busy child get 67% / 33%, while the CFS sleeper bonus gave them 50% / 50%. Benchmarks such as stress-futex and stress-nanosleep had benefited from the extra CPU CFS handed out, and got slower under EEVDF. Keeping the bonus, however, placed tasks too far left and broke hackbench and latency-nice. In the end the bonus was not kept.</p>
-        <p>Test results from different people were mixed too. Chen Yu measured the 95th-percentile latency of schbench dropping by 70–80%. Shrikanth Hegde of IBM measured daytrader throughput on POWER going up 7–9%, but "4 X Shell Scripts" going down 53%, which he flagged himself: “This is a concerning one.” The cover letter of the third version summed it up as “what was found was better latency and smaller variance”. In other words, latency and consistency improved, while some throughput-oriented workloads that relied on the sleeper bonus paid for it, which is the same trade-off as in <a class="chref" data-ref="tradeoff"></a>.</p>
-
         <h2>The interface: from latency-nice to slice</h2>
-        <p>Around the third version some objected to latency-nice as an interface, and Zijlstra instead proposed letting a task declare its slice length directly, passed in through <code>sched_attr::sched_runtime</code>. v6.6 merged the version without this interface, so in v6.6 every task's slice is 0.75ms, and <a class="chref" data-ref="eevdf"></a> shows that this means audio's deadline is not any earlier. Per-task slices only arrived in v6.12, and even that was not enough on its own: <code>PREEMPT_SHORT</code> and <code>DELAY_DEQUEUE</code> had to come with it before short slices had any effect (<a class="chref" data-ref="slice"></a>).</p>
+        <p>Before EEVDF, the community already had latency-nice patches letting tasks express latency needs, by maintaining a second tree sorted by latency next to CFS. Zijlstra did not want that extra tree (“I really dislike the dual tree”) and switched instead to an algorithm that has two parameters to begin with: EEVDF's lag has proven bounds (<a class="chref" data-ref="lag"></a>), and its preemption rules are consistent (<a class="chref" data-ref="preempt"></a>), with no need for thresholds like wakeup granularity.</p>
+        <p>The latency interface later changed from latency-nice to letting a task declare its slice directly (<code>sched_attr::sched_runtime</code>), but v6.6 merged the version without it: every task's slice is 0.75ms, and <a class="chref" data-ref="eevdf"></a> shows that this means audio's deadline is not any earlier. Per-task slices only arrived in v6.12, and needed <code>PREEMPT_SHORT</code> and <code>DELAY_DEQUEUE</code> alongside before they had any effect (<a class="chref" data-ref="slice"></a>).</p>
 
         <details class="deep">
-          <summary>Deeper: the timeline on the mailing list</summary>
+          <summary>Deeper: the price, and the timeline on the mailing list</summary>
+          <p>Replacing the heuristics was not free. The second version of the patch set tried to keep a placement similar to the sleeper bonus (<code>PLACE_BONUS</code>), which Zijlstra described as “a mixed bag of pain”: going by weight, a 100% busy parent and a 50% busy child get 67% / 33%, while the CFS sleeper bonus gave them 50% / 50%. Benchmarks such as stress-futex and stress-nanosleep got slower as a result; keeping the bonus, on the other hand, broke hackbench and latency-nice. In the end the bonus was not kept.</p>
+          <p>Test results were mixed: Chen Yu measured the 95th-percentile latency of schbench dropping by 70–80%; Shrikanth Hegde measured daytrader throughput on POWER going up 7–9%, but "4 X Shell Scripts" going down 53%. The cover letter of the third version summed it up as “what was found was better latency and smaller variance”, the same trade-off as in <a class="chref" data-ref="tradeoff"></a>.</p>
           <ul>
-            <li>2023-03-06, v1 "sched: EEVDF using latency-nice": EEVDF is a <code>sched_feat</code> option next to CFS; benchmarks show “a bunch of wins and losses, but nothing that indicates a total fail”.</li>
+            <li>2023-03-06, v1 "sched: EEVDF using latency-nice": EEVDF is a <code>sched_feat</code> option next to CFS.</li>
             <li>2023-03-28, v2: “it now fully replaces CFS”, adding lag based placement (the <code>vlag</code> of v6.6); the <code>PLACE_BONUS</code> problem surfaces.</li>
-            <li>2023-05-31, v3 "EEVDF and latency-nice and/or slice-attr": fixes tick preemption and proposes declaring the slice through <code>sched_attr</code> as an alternative interface.</li>
+            <li>2023-05-31, v3 "EEVDF and latency-nice and/or slice-attr": fixes tick preemption and proposes declaring the slice through <code>sched_attr</code>.</li>
             <li>2023-10, v6.6 released: EEVDF replaces the picking rules of CFS, without per-task slices.</li>
             <li>2024-04, RFC "sched/fair: Complete EEVDF": custom slices, <code>DELAY_DEQUEUE</code> and more, later merged in v6.12.</li>
           </ul>
@@ -888,21 +872,9 @@
       </article>
 
       <article class="card explain chapter" data-ch="eevdf" data-title="EEVDF：先看 eligible，再比 deadline" data-q="公平和延遲，能不能分開處理？" data-title-en="EEVDF: eligibility first, then deadlines" data-q-en="Can fairness and latency be handled separately?">
-        <p>CFS 用一個 vruntime 同時處理公平與延遲，但這兩者其實是不同的需求。v6.6 引入的 EEVDF 把它們拆開：公平交給 lag，延遲交給 deadline。它同樣使用 vruntime，先看 lag 怎麼從 vruntime 算出來。</p>
-        <h2>從 lag 到 V</h2>
-        <p><a class="chref" data-ref="lag"></a>的 lag 是 <span class="tex">S_i - s_i</span>，兩個量都是 CPU 時間。把它們換成和 vruntime 一樣的單位，就能直接比較。task 實際拿到的時間 <span class="tex">s_i</span> 換算之後就是 vruntime（<span class="tex">\Delta v_i = \Delta t \times 1024 / w_i</span>）：</p>
-        <div class="tex-block">s_i = \frac{w_i}{1024}\, v_i</div>
-        <p>GPS 這邊也一樣。GPS 讓每個想執行的 task 同時以 <span class="tex">w_i / W</span> 的速度拿 CPU，換算成 vruntime，大家都以同一個速度 <span class="tex">1024 / W</span> 前進。把這個共同的 vruntime 記為 <span class="tex">V</span>（虛擬時間），GPS 應給的時間就是</p>
-        <div class="tex-block">S_i = \frac{w_i}{1024}\, V</div>
-        <p>兩式相減，lag 只剩 <span class="tex">V</span> 和 <span class="tex">v_i</span> 的差：</p>
-        <div class="tex-block">\text{lag}_i = S_i - s_i = \frac{w_i}{1024}\,(V - v_i)</div>
-        <p>所以 lag 的正負只看 task 的 vruntime 落在 <span class="tex">V</span> 的哪一邊：在左邊就是被欠，在右邊就是多拿。lag ≥ 0 的 task 稱為 eligible，只有 eligible 的 task 可以被選：</p>
-        <div class="tex-block">\text{lag}_i \ge 0 \quad\Longleftrightarrow\quad v_i \le V</div>
-        <p>剩下的問題是 <span class="tex">V</span> 怎麼求。kernel 不會另外跑一個 GPS，而是利用<a class="chref" data-ref="lag"></a>推過的「所有 lag 加起來是 0」：</p>
-        <div class="tex-block">\sum_j w_j\,(V - v_j) = 0 \quad\Longrightarrow\quad V = \frac{\sum_j w_j\, v_j}{\sum_j w_j}</div>
-        <p>也就是所有 runnable task 的 vruntime 依權重的平均，由 <code>avg_vruntime()</code> 計算。</p>
-        <h2>deadline：eligible 之中誰先</h2>
-        <p>第二個量是 deadline。slice 是 task 一次想連續執行的長度，deadline 等於 vruntime 加上 slice 換算成的虛擬時間，換算方式和 vruntime 相同：</p>
+        <p>CFS 用一個 vruntime 同時處理公平與延遲，但這兩者其實是不同的需求。v6.6 引入的 EEVDF 把它們拆開：公平交給 lag，延遲交給 deadline。</p>
+        <h2>挑選規則：eligible 之中 deadline 最早</h2>
+        <p>eligible 指的是 lag ≥ 0，也就是沒有多拿。換成 vruntime 來看，就是 vruntime 不超過 <span class="tex">V</span>；<span class="tex">V</span> 是所有 runnable task 的 vruntime 依權重的平均，下一節再推它從哪裡來。slice 是 task 一次想連續執行的長度，deadline 等於 vruntime 加上 slice 換算成的虛擬時間：</p>
         <div class="tex-block">d_i = v_i + \text{slice}_i \times \frac{1024}{w_i}</div>
         <p>挑選規則是：在 eligible 的 task 中，選 deadline 最早的。</p>
         <div class="tex-block">\text{pick} = \mathop{\arg\min}_{i \,:\, v_i \le V} \; d_i</div>
@@ -919,14 +891,23 @@
         <p>單位都是 ms。A、C 是 eligible，其中 C 的 deadline 最早，所以選 C。B 不 eligible，deadline 再早也不會被選。</p>
         <div class="widget" id="w-eevdf"></div>
         <p class="try">把 C 的 slice 拉到 0.5ms 以上，被選中的就會換成 A；把 B 的 slice 拉到最短，B 依然不能被選，因為它不 eligible。再連按幾次「跑完 slice」，會發現 slice 短的 C 輪到的次數比較多，但每次只執行一小段。</p>
-        <p>換句話說，lag 決定 task 有沒有資格執行（公平），deadline 決定 eligible 的 task 之間誰先誰後（延遲）。</p>
+        <p>所以 lag 管的是有沒有資格跑（公平），deadline 管的是有資格的 task 之間誰先（延遲）。</p>
         <p class="fine">簡化：三個 task 都是 nice 0，所以 V 就是 vruntime 的平均；調整 slice 時 deadline 會立刻重算，實際的 kernel 要等到下一次 request 才會更新。</p>
+        <h2>V 從哪裡來</h2>
+        <p><a class="chref" data-ref="lag"></a>的 lag 是 <span class="tex">S_i - s_i</span>，兩個量都是 CPU 時間。把它們換成和 vruntime 一樣的單位，就能直接比較。task 實際拿到的時間 <span class="tex">s_i</span> 換算之後就是 vruntime（<span class="tex">\Delta v_i = \Delta t \times 1024 / w_i</span>）：</p>
+        <div class="tex-block">s_i = \frac{w_i}{1024}\, v_i</div>
+        <p>GPS 這邊也一樣。GPS 讓每個想執行的 task 同時以 <span class="tex">w_i / W</span> 的速度拿 CPU，換算成 vruntime，大家都以同一個速度 <span class="tex">1024 / W</span> 前進。把這個共同的 vruntime 記為 <span class="tex">V</span>（虛擬時間），GPS 應給的時間就是</p>
+        <div class="tex-block">S_i = \frac{w_i}{1024}\, V</div>
+        <p>兩式相減，lag 只剩 <span class="tex">V</span> 和 <span class="tex">v_i</span> 的差：</p>
+        <div class="tex-block">\text{lag}_i = S_i - s_i = \frac{w_i}{1024}\,(V - v_i)</div>
+        <p>所以 lag 的正負只看 task 的 vruntime 落在 <span class="tex">V</span> 的哪一邊：在左邊就是被欠，在右邊就是多拿。這就是上一節 eligible 的條件：</p>
+        <div class="tex-block">\text{lag}_i \ge 0 \quad\Longleftrightarrow\quad v_i \le V</div>
+        <p>剩下的問題是 <span class="tex">V</span> 怎麼求。kernel 不會另外跑一個 GPS，而是利用<a class="chref" data-ref="lag"></a>推過的「所有 lag 加起來是 0」：</p>
+        <div class="tex-block">\sum_j w_j\,(V - v_j) = 0 \quad\Longrightarrow\quad V = \frac{\sum_j w_j\, v_j}{\sum_j w_j}</div>
+        <p>也就是所有 runnable task 的 vruntime 依權重的平均，由 <code>avg_vruntime()</code> 計算。</p>
         <details class="deep">
           <summary>深入：kernel 的 V 和 GPS 的 V 什麼時候不一樣</summary>
-          <p>v6.6 <code>kernel/sched/fair.c</code> 的註解寫的是</p>
-          <div class="tex-block">\text{lag}_i = S - s_i = w_i \cdot (V - v_i)</div>
-          <p>它把權重當成單純的比重，沒有除以 1024，單位是「權重 × 時間」；除以 nice 0 的權重 1024 就換回時間，也就是本站圖上的單位。不管哪種單位，正負號都只看 <span class="tex">V - v_i</span>。</p>
-          <p>上面用加權平均求 <span class="tex">V</span>，前提是 runqueue 上所有 task 的 lag 加起來剛好是 0。task 帶著不為 0 的 lag 加入或離開，總和就不再是 0，加權平均和 GPS 真正的 <span class="tex">V</span> 就分開了。註解自己也寫了：只有 task 都在 lag = 0 時進出，這兩者才相等。模擬頁上的 lag 是另外照定義算的 GPS，不是 kernel 的 <code>vlag</code>，所以可以拿來檢查 kernel 的近似差多少。</p>
+          <p>用加權平均求 <span class="tex">V</span>，前提是 runqueue 上所有 task 的 lag 加起來剛好是 0。task 帶著不為 0 的 lag 加入或離開，總和就不再是 0，加權平均和 GPS 真正的 <span class="tex">V</span> 就分開了。v6.6 <code>kernel/sched/fair.c</code> 的註解自己也寫了：只有 task 都在 lag = 0 時進出，這兩者才相等。模擬頁上的 lag 是另外照定義算的 GPS，不是 kernel 的 <code>vlag</code>，所以可以拿來檢查 kernel 的近似差多少。</p>
         </details>
 
         <h2>跑完一個 slice：<code>update_deadline()</code></h2>
@@ -980,21 +961,9 @@
         <h2>v6.6 還做不到的事</h2>
         <p>v6.6 所有 task 的 slice 都固定為 <code>sysctl_sched_base_slice</code>（0.75ms），deadline 拉不開，CPU scheduler 無從得知誰比較急。再加上 lag 會原樣帶回，剛執行完一段就去 sleep 的 task，醒來時多半帶著負的 lag，不 eligible，還得再等一下。這兩件事合起來，就是 v6.12 要解決的問題（<a class="chref" data-ref="slice"></a>）。</p>
         <template lang="en">
-        <p>CFS uses one vruntime to handle both fairness and latency, but they are really different needs. EEVDF, introduced in v6.6, separates them: fairness goes to lag, latency goes to the deadline. It uses vruntime too, so let us first see how lag is computed from vruntime.</p>
-        <h2>From lag to V</h2>
-        <p>The lag in <a class="chref" data-ref="lag"></a> is <span class="tex">S_i - s_i</span>, and both quantities are CPU time. Converting them to the same unit as vruntime lets us compare them directly. The time a task actually received, <span class="tex">s_i</span>, converts straight into its vruntime (<span class="tex">\Delta v_i = \Delta t \times 1024 / w_i</span>):</p>
-        <div class="tex-block">s_i = \frac{w_i}{1024}\, v_i</div>
-        <p>The same goes for GPS. GPS has every runnable task receive CPU at rate <span class="tex">w_i / W</span> at the same time; converted to vruntime, they all advance at the same rate <span class="tex">1024 / W</span>. Call this common vruntime <span class="tex">V</span> (virtual time); the time GPS should have given is then</p>
-        <div class="tex-block">S_i = \frac{w_i}{1024}\, V</div>
-        <p>Subtracting the two, lag comes down to the difference between <span class="tex">V</span> and <span class="tex">v_i</span>:</p>
-        <div class="tex-block">\text{lag}_i = S_i - s_i = \frac{w_i}{1024}\,(V - v_i)</div>
-        <p>So the sign of the lag depends only on which side of <span class="tex">V</span> the task's vruntime is: to the left means it is owed, to the right means it has taken extra. A task with lag ≥ 0 is called eligible, and only eligible tasks can be picked:</p>
-        <div class="tex-block">\text{lag}_i \ge 0 \quad\Longleftrightarrow\quad v_i \le V</div>
-        <p>What remains is how to find <span class="tex">V</span>. The kernel does not run a separate GPS; it uses the fact shown in <a class="chref" data-ref="lag"></a> that "all lags add up to 0":</p>
-        <div class="tex-block">\sum_j w_j\,(V - v_j) = 0 \quad\Longrightarrow\quad V = \frac{\sum_j w_j\, v_j}{\sum_j w_j}</div>
-        <p>That is, the weighted average of the vruntimes of all runnable tasks, computed by <code>avg_vruntime()</code>.</p>
-        <h2>Deadlines: who goes first among the eligible</h2>
-        <p>The second quantity is the deadline. The slice is how long a task wants to run in one go, and the deadline is the vruntime plus the slice converted to virtual time, the same way vruntime is converted:</p>
+        <p>CFS uses one vruntime to handle both fairness and latency, but they are really different needs. EEVDF, introduced in v6.6, separates them: fairness goes to lag, latency goes to the deadline.</p>
+        <h2>The picking rule: earliest deadline among the eligible</h2>
+        <p>Eligible means lag ≥ 0, that is, the task has not taken extra. In terms of vruntime, its vruntime is not past <span class="tex">V</span>; <span class="tex">V</span> is the weighted average of the vruntimes of all runnable tasks, and the next section derives where it comes from. The slice is how long a task wants to run in one go, and the deadline is the vruntime plus the slice converted to virtual time:</p>
         <div class="tex-block">d_i = v_i + \text{slice}_i \times \frac{1024}{w_i}</div>
         <p>The picking rule is: among the eligible tasks, pick the one with the earliest deadline.</p>
         <div class="tex-block">\text{pick} = \mathop{\arg\min}_{i \,:\, v_i \le V} \; d_i</div>
@@ -1013,12 +982,21 @@
         <p class="try">Drag C's slice above 0.5ms and the pick switches to A. Drag B's slice to the minimum and B still cannot be picked, because it is not eligible. Then press "Let the picked task run its slice" several times: C, with the short slice, gets more turns, but runs only a short stretch each time.</p>
         <p>In other words, lag decides whether a task is entitled to run (fairness), and the deadline decides the order among eligible tasks (latency).</p>
         <p class="fine">Simplifications: all three tasks are nice 0, so V is simply the average vruntime. Changing a slice recomputes the deadline immediately; the real kernel only updates it at the next request.</p>
+        <h2>Where V comes from</h2>
+        <p>The lag in <a class="chref" data-ref="lag"></a> is <span class="tex">S_i - s_i</span>, and both quantities are CPU time. Converting them to the same unit as vruntime lets us compare them directly. The time a task actually received, <span class="tex">s_i</span>, converts straight into its vruntime (<span class="tex">\Delta v_i = \Delta t \times 1024 / w_i</span>):</p>
+        <div class="tex-block">s_i = \frac{w_i}{1024}\, v_i</div>
+        <p>The same goes for GPS. GPS has every runnable task receive CPU at rate <span class="tex">w_i / W</span> at the same time; converted to vruntime, they all advance at the same rate <span class="tex">1024 / W</span>. Call this common vruntime <span class="tex">V</span> (virtual time); the time GPS should have given is then</p>
+        <div class="tex-block">S_i = \frac{w_i}{1024}\, V</div>
+        <p>Subtracting the two, lag comes down to the difference between <span class="tex">V</span> and <span class="tex">v_i</span>:</p>
+        <div class="tex-block">\text{lag}_i = S_i - s_i = \frac{w_i}{1024}\,(V - v_i)</div>
+        <p>So the sign of the lag depends only on which side of <span class="tex">V</span> the task's vruntime is: to the left means it is owed, to the right means it has taken extra. This is the eligibility condition from the previous section:</p>
+        <div class="tex-block">\text{lag}_i \ge 0 \quad\Longleftrightarrow\quad v_i \le V</div>
+        <p>What remains is how to find <span class="tex">V</span>. The kernel does not run a separate GPS; it uses the fact shown in <a class="chref" data-ref="lag"></a> that "all lags add up to 0":</p>
+        <div class="tex-block">\sum_j w_j\,(V - v_j) = 0 \quad\Longrightarrow\quad V = \frac{\sum_j w_j\, v_j}{\sum_j w_j}</div>
+        <p>That is, the weighted average of the vruntimes of all runnable tasks, computed by <code>avg_vruntime()</code>.</p>
         <details class="deep">
           <summary>Deeper: when the kernel's V differs from the GPS V</summary>
-          <p>The comment in v6.6 <code>kernel/sched/fair.c</code> writes</p>
-          <div class="tex-block">\text{lag}_i = S - s_i = w_i \cdot (V - v_i)</div>
-          <p>It treats the weight as a plain proportion without dividing by 1024, so the unit is "weight × time"; dividing by the nice 0 weight of 1024 gives time again, which is the unit in this site's charts. Whichever unit is used, the sign depends only on <span class="tex">V - v_i</span>.</p>
-          <p>Computing <span class="tex">V</span> as a weighted average above assumes that the lags of all tasks on the runqueue add up to exactly 0. When a task joins or leaves with a non-zero lag, the sum is no longer 0, and the weighted average drifts apart from the true GPS <span class="tex">V</span>. The comment says so itself: the two are equal only if tasks join and leave at lag = 0. The lag on the Simulate page is a separate GPS computed from the definition, not the kernel's <code>vlag</code>, so it can be used to check how far the kernel's approximation is off.</p>
+          <p>Computing <span class="tex">V</span> as a weighted average assumes that the lags of all tasks on the runqueue add up to exactly 0. When a task joins or leaves with a non-zero lag, the sum is no longer 0, and the weighted average drifts apart from the true GPS <span class="tex">V</span>. The comment in v6.6 <code>kernel/sched/fair.c</code> says so itself: the two are equal only if tasks join and leave at lag = 0. The lag on the Simulate page is a separate GPS computed from the definition, not the kernel's <code>vlag</code>, so it can be used to check how far the kernel's approximation is off.</p>
         </details>
 
         <h2>Finishing a slice: <code>update_deadline()</code></h2>
@@ -1075,7 +1053,7 @@
       </article>
 
       <article class="card explain chapter" data-ch="preempt" data-title="什麼時候換人：preemption" data-q="醒來的 task 可以插隊嗎？" data-title-en="When to switch: preemption" data-q-en="Can a task that wakes up jump the queue?">
-        <p>前面談的都是「挑誰」，另一個同樣重要的問題是「什麼時候挑」。回到<a class="chref" data-ref="problem"></a>的狀態圖，task 離開 CPU 有兩種方式：自己去睡，或是被換下。只在第一種情況才重新挑選的 CPU scheduler 稱為 non-preemptive，一個不睡覺的 CPU-bound task 拿到 CPU 後就不會交出來（Windows 3.x 和 Mac OS 9 以前的 cooperative multitasking 就是這樣，一個程式卡在迴圈裡，整台電腦跟著卡住）。允許把 CPU 從正在執行的 task 手上拿走的，稱為 preemptive。</p>
+        <p>前面談的都是「挑誰」，另一個同樣重要的問題是「什麼時候挑」。回到<a class="chref" data-ref="problem"></a>的狀態圖，task 離開 CPU 有兩種方式：自己去睡，或是被換下。只在第一種情況才重新挑選的 CPU scheduler 稱為 non-preemptive，一個不睡覺的 CPU-bound task 拿到 CPU 後就不會交出來。允許把 CPU 從正在執行的 task 手上拿走的，稱為 preemptive。</p>
         <p>Linux 的 CPU scheduler 是 preemptive 的，搶占發生在兩個時機：</p>
         <table class="mini eq-ex">
           <thead><tr><th>時機</th><th>CFS v2.6.24</th><th>EEVDF v6.6</th></tr></thead>
@@ -1103,22 +1081,18 @@
 
         <h2>EEVDF 的 RUN_TO_PARITY</h2>
         <p>EEVDF 的喚醒搶占沒有固定門檻，而是直接問挑選規則：如果現在重新挑，<code>pick_eevdf()</code> 會不會選醒來的 task？會，就搶占。規則前後一致，但 curr 可能才跑一小段，就因為一個 deadline 更早的 task 醒來而被換下。<code>RUN_TO_PARITY</code> 的做法是：curr 被選中後，只要還 eligible，就讓它把這個 slice 跑完，期間不重新比 deadline。</p>
-        <p>在模擬頁關掉 <code>RUN_TO_PARITY</code>，結果幾乎不變（context switch <span data-sim="latency eevdf-v6.6 switches">1881</span> → <span data-sim="latency eevdf-v6.6 -RUN_TO_PARITY switches">1871</span>，audio 的平均延遲差不到 1µs）。原因是 v6.6 每個 task 的 slice 都是 0.75ms：curr 是在 eligible 時被選中的，deadline 最多是 <span class="tex">V + 0.75</span>；醒來的 task 若 lag 不大，被放在 V 附近，deadline 也在 <span class="tex">V + 0.75</span> 附近，就算重新比，多半還是 curr 的 deadline 比較早。這層保護真正擋下的，是 slice 比 curr 短的 task，所以 v6.12 讓 task 自訂 slice 時，同時加了 <code>PREEMPT_SHORT</code>：slice 比 curr 短的 task 醒來，可以取消 curr 的這層保護（<a class="chref" data-ref="slice"></a>）。</p>
-        <details class="deep">
-          <summary>深入：用數字看 RUN_TO_PARITY 擋下了什麼</summary>
-          <p>三個 nice 0，單位 ms，數值都以 A 加入後的 <span class="tex">V</span> 為 0。B 在 <span class="tex">v = -0.3</span> 被選中，slice 0.75，deadline 是 0.45。跑了 0.2ms 之後，A 醒來，睡前帶著 +0.5 的 lag。<code>place_entity()</code> 先把 lag 放大再放（<a class="chref" data-ref="eevdf"></a>），所以 A 加入、<span class="tex">V</span> 往左移之後，它剛好落在 <span class="tex">V</span> 左邊 0.5，也就是 <span class="tex">v = -0.5</span>，deadline 是 0.25。</p>
-          <table class="mini eq-ex">
-            <thead><tr><th></th><th><span class="tex">v_i</span></th><th>eligible</th><th><span class="tex">d_i</span></th><th>關掉 RUN_TO_PARITY</th><th>開著</th></tr></thead>
-            <tbody>
-              <tr><td>B（curr）</td><td>−0.1</td><td>是</td><td>0.45</td><td>被換下</td><td>繼續跑完剩下的 0.55ms</td></tr>
-              <tr><td>A（剛醒）</td><td>−0.5</td><td>是</td><td>0.25</td><td>立刻執行</td><td>等 B 跑完</td></tr>
-            </tbody>
-          </table>
-          <p>A 的 deadline 比 B 早，是因為它帶著正的 lag 醒來，被放在 V 的左邊很遠。slice 一樣長的情況下，這需要 A 睡前被欠了不少，模擬裡的 audio 很少符合這個條件。</p>
-        </details>
-        <p class="fine">另一個名稱相近的觀念是 kernel preemption（<code>CONFIG_PREEMPT</code>）：task 正在執行 kernel 程式碼（例如 system call）的途中，能不能被換下。本站只模擬 task 之間由 CPU scheduler 決定的搶占，不涉及這一層。</p>
+        <p>舉個例子：三個 nice 0，單位 ms，數值以 A 加入後的 <span class="tex">V</span> 為 0。B 在 <span class="tex">v = -0.3</span> 被選中，slice 0.75，deadline 是 0.45。跑了 0.2ms 之後，A 帶著 +0.5 的 lag 醒來，被放在 <span class="tex">V</span> 左邊 0.5（<a class="chref" data-ref="eevdf"></a>的 <code>place_entity()</code>），deadline 是 0.25：</p>
+        <table class="mini eq-ex">
+          <thead><tr><th></th><th><span class="tex">v_i</span></th><th>eligible</th><th><span class="tex">d_i</span></th><th>關掉 RUN_TO_PARITY</th><th>開著</th></tr></thead>
+          <tbody>
+            <tr><td>B（curr）</td><td>−0.1</td><td>是</td><td>0.45</td><td>被換下</td><td>繼續跑完剩下的 0.55ms</td></tr>
+            <tr><td>A（剛醒）</td><td>−0.5</td><td>是</td><td>0.25</td><td>立刻執行</td><td>等 B 跑完</td></tr>
+          </tbody>
+        </table>
+        <p>A 的 deadline 能比 B 早，是因為它睡前被欠了不少。slice 一樣長時這很少發生，所以在模擬頁關掉 <code>RUN_TO_PARITY</code>，結果幾乎不變（context switch <span data-sim="latency eevdf-v6.6 switches">1881</span> → <span data-sim="latency eevdf-v6.6 -RUN_TO_PARITY switches">1871</span>，audio 的平均延遲差不到 1µs）。會被這層保護擋住的，主要是 slice 比 curr 短的 task。所以 v6.12 讓 task 自訂 slice 時，順便加了 <code>PREEMPT_SHORT</code>，讓這種 task 可以取消 curr 的保護（<a class="chref" data-ref="slice"></a>）。</p>
+        <p class="fine">這裡的搶占不是 kernel preemption（<code>CONFIG_PREEMPT</code>，執行 kernel 程式碼途中能不能被換下），本站不涉及那一層。</p>
         <template lang="en">
-        <p>So far the question has been "whom to pick". An equally important question is "when to pick". Going back to the state diagram in <a class="chref" data-ref="problem"></a>, a task leaves the CPU in one of two ways: it goes to sleep by itself, or it is switched out. A CPU scheduler that picks again only in the first case is called non-preemptive: a CPU-bound task that never sleeps, once it has the CPU, never gives it up (this is how the cooperative multitasking of Windows 3.x and Mac OS before version 9 worked; one program stuck in a loop froze the whole computer). One that may take the CPU away from the running task is called preemptive.</p>
+        <p>So far the question has been "whom to pick". An equally important question is "when to pick". Going back to the state diagram in <a class="chref" data-ref="problem"></a>, a task leaves the CPU in one of two ways: it goes to sleep by itself, or it is switched out. A CPU scheduler that picks again only in the first case is called non-preemptive: a CPU-bound task that never sleeps, once it has the CPU, never gives it up. One that may take the CPU away from the running task is called preemptive.</p>
         <p>The Linux CPU scheduler is preemptive, and preemption happens at two moments:</p>
         <table class="mini eq-ex">
           <thead><tr><th>Moment</th><th>CFS v2.6.24</th><th>EEVDF v6.6</th></tr></thead>
@@ -1146,35 +1120,29 @@
 
         <h2>RUN_TO_PARITY in EEVDF</h2>
         <p>EEVDF's wakeup preemption has no fixed threshold; it simply asks the picking rule: if we picked again now, would <code>pick_eevdf()</code> choose the woken task? If so, preempt. The rule is consistent, but curr may be switched out after running only a short stretch because a task with an earlier deadline woke up. <code>RUN_TO_PARITY</code> handles this: once curr has been picked, as long as it is still eligible, it is allowed to finish this slice without deadlines being compared again in the meantime.</p>
-        <p>Turning <code>RUN_TO_PARITY</code> off on the Simulate page changes almost nothing (context switches <span data-sim="latency eevdf-v6.6 switches">1881</span> → <span data-sim="latency eevdf-v6.6 -RUN_TO_PARITY switches">1871</span>, and audio's average latency differs by less than 1µs). The reason is that in v6.6 every task's slice is 0.75ms. curr was picked while eligible, so its deadline is at most <span class="tex">V + 0.75</span>; a woken task without much lag is placed near V, with its deadline also near <span class="tex">V + 0.75</span>, so even comparing again, curr usually still has the earlier deadline. What this protection really holds back are tasks with a shorter slice than curr's. That is why v6.12, when it let tasks set their own slice, also added <code>PREEMPT_SHORT</code>: a waking task with a shorter slice than curr's can cancel this protection (<a class="chref" data-ref="slice"></a>).</p>
-        <details class="deep">
-          <summary>Deeper: what RUN_TO_PARITY holds back, in numbers</summary>
-          <p>Three nice 0 tasks, units in ms, with all values measured from <span class="tex">V</span> after A has joined. B was picked at <span class="tex">v = -0.3</span> with a 0.75 slice, so its deadline is 0.45. After it has run 0.2ms, A wakes up; it went to sleep with a lag of +0.5. <code>place_entity()</code> scales the lag up before placing it (<a class="chref" data-ref="eevdf"></a>), so once A has joined and <span class="tex">V</span> has moved left, A sits exactly 0.5 left of <span class="tex">V</span>, at <span class="tex">v = -0.5</span>, with a deadline of 0.25.</p>
-          <table class="mini eq-ex">
-            <thead><tr><th></th><th><span class="tex">v_i</span></th><th>eligible</th><th><span class="tex">d_i</span></th><th>RUN_TO_PARITY off</th><th>on</th></tr></thead>
-            <tbody>
-              <tr><td>B (curr)</td><td>−0.1</td><td>yes</td><td>0.45</td><td>switched out</td><td>finishes the remaining 0.55ms</td></tr>
-              <tr><td>A (just woke)</td><td>−0.5</td><td>yes</td><td>0.25</td><td>runs at once</td><td>waits for B to finish</td></tr>
-            </tbody>
-          </table>
-          <p>A's deadline is earlier than B's because it woke up with positive lag and was placed far to the left of V. With equal slices, that requires A to have been owed quite a lot before sleeping, which audio in the simulation rarely is.</p>
-        </details>
-        <p class="fine">A similarly named idea is kernel preemption (<code>CONFIG_PREEMPT</code>): whether a task can be switched out while in the middle of running kernel code (for example a system call). This site simulates only the preemption between tasks decided by the CPU scheduler, not that layer.</p>
+        <p>An example: three nice 0 tasks, units in ms, with values measured from <span class="tex">V</span> after A has joined. B was picked at <span class="tex">v = -0.3</span> with a 0.75 slice, so its deadline is 0.45. After it has run 0.2ms, A wakes up with a lag of +0.5 and is placed 0.5 left of <span class="tex">V</span> (<code>place_entity()</code> in <a class="chref" data-ref="eevdf"></a>), with a deadline of 0.25:</p>
+        <table class="mini eq-ex">
+          <thead><tr><th></th><th><span class="tex">v_i</span></th><th>eligible</th><th><span class="tex">d_i</span></th><th>RUN_TO_PARITY off</th><th>on</th></tr></thead>
+          <tbody>
+            <tr><td>B (curr)</td><td>−0.1</td><td>yes</td><td>0.45</td><td>switched out</td><td>finishes the remaining 0.55ms</td></tr>
+            <tr><td>A (just woke)</td><td>−0.5</td><td>yes</td><td>0.25</td><td>runs at once</td><td>waits for B to finish</td></tr>
+          </tbody>
+        </table>
+        <p>A's deadline can be earlier than B's only because it was owed quite a lot before sleeping. With equal slices that rarely happens, so turning <code>RUN_TO_PARITY</code> off on the Simulate page changes almost nothing (context switches <span data-sim="latency eevdf-v6.6 switches">1881</span> → <span data-sim="latency eevdf-v6.6 -RUN_TO_PARITY switches">1871</span>, and audio's average latency differs by less than 1µs). What this protection really holds back are tasks with a shorter slice than curr's. That is why v6.12, when it let tasks set their own slice, also added <code>PREEMPT_SHORT</code>, letting such a task cancel curr's protection (<a class="chref" data-ref="slice"></a>).</p>
+        <p class="fine">The preemption here is not kernel preemption (<code>CONFIG_PREEMPT</code>, whether a task can be switched out in the middle of kernel code); this site does not cover that layer.</p>
         </template>
       </article>
 
       <article class="card explain chapter" data-ch="slice" data-title="v6.12：讓 task 說出自己的 slice" data-q="audio 宣告了短 slice，為什麼一開始沒有變快？" data-title-en="v6.12: letting a task state its own slice" data-q-en="audio declared a short slice, so why did it not get faster at first?">
-        <p><a class="chref" data-ref="eevdf"></a>的結尾留下兩個問題：v6.6 的 slice 大家都一樣，deadline 拉不開；剛跑完一段就去睡的 task，醒來時帶著負的 lag。v6.12（2024 年 11 月）先解決第一個：task 可以用 <code>sched_setattr()</code> 的 <code>sched_attr.sched_runtime</code> 欄位指定自己的 slice（<code>custom_slice</code>），kernel 把它限制在 0.1ms 到 100ms 之間。deadline 的公式不變，只是 <span class="tex">\text{slice}_i</span> 每個 task 可以不同：</p>
+        <p><a class="chref" data-ref="eevdf"></a>最後提到 v6.6 的 slice 大家都一樣。v6.12（2024 年 11 月）開放 task 用 <code>sched_setattr()</code> 的 <code>sched_attr.sched_runtime</code> 欄位指定自己的 slice（<code>custom_slice</code>），範圍 0.1ms 到 100ms。deadline 的公式不變，只是每個 task 的 <span class="tex">\text{slice}_i</span> 可以不同：</p>
         <div class="tex-block">d_i = v_i + \text{slice}_i \times \frac{1024}{w_i}</div>
         <p>拿模擬頁「延遲和公平」的情境來看：audio 每 5ms 醒來，跑 0.31ms 就去睡，要求 0.3ms 的 slice；cc1、cc2 是一直有事做的編譯 task，用預設的 0.75ms。三個都是 nice 0。audio 和 cc 同樣站在 <span class="tex">V</span> 上時，audio 的 deadline 是 <span class="tex">V + 0.3</span>，cc 是 <span class="tex">V + 0.75</span>，照<a class="chref" data-ref="eevdf"></a>的挑選規則，audio 應該先跑。</p>
-        <p>可是在模擬器裡只加上 custom slice，audio 的延遲完全沒變。v6.12 同時加的另外兩樣東西缺一不可：</p>
+        <p>可是只加上 custom slice，audio 的延遲一點都沒變。v6.12 同時加進來的另外兩樣，少一樣都不行：</p>
         <table class="mini eq-ex">
           <thead><tr><th>情境 4，2 秒</th><th>audio 平均喚醒延遲</th><th>p99</th><th>audio 的 CPU 比例（公平的份 <span data-sim="latency gps audio.share">5.49%</span>）</th></tr></thead>
           <tbody>
             <tr><td>v6.6</td><td><span data-sim="latency eevdf-v6.6 audio.lat">623 µs</span></td><td><span data-sim="latency eevdf-v6.6 audio.p99">960 µs</span></td><td><span data-sim="latency eevdf-v6.6 audio.share">5.49%</span></td></tr>
-            <tr><td>v6.12，audio 沒有要求 slice</td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.lat">620 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.p99">960 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.share">5.49%</span></td></tr>
-            <tr><td>v6.12，slice 0.3ms，關掉 <code>PREEMPT_SHORT</code></td><td><span data-sim="latency eevdf-v6.12-slice -PREEMPT_SHORT audio.lat">620 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -PREEMPT_SHORT audio.p99">960 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -PREEMPT_SHORT audio.share">5.49%</span></td></tr>
-            <tr><td>v6.12，slice 0.3ms，關掉 <code>DELAY_DEQUEUE</code></td><td><span data-sim="latency eevdf-v6.12-slice -DELAY_DEQUEUE audio.lat">620 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -DELAY_DEQUEUE audio.p99">960 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -DELAY_DEQUEUE audio.share">5.49%</span></td></tr>
+            <tr><td>v6.12，少了 custom slice、<code>PREEMPT_SHORT</code>、<code>DELAY_DEQUEUE</code> 任何一樣</td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.lat">620 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.p99">960 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.share">5.49%</span></td></tr>
             <tr class="picked"><td>v6.12，三樣都有</td><td><span data-sim="latency eevdf-v6.12-slice audio.lat">3 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice audio.p99">0</span></td><td><span data-sim="latency eevdf-v6.12-slice audio.share">6.15%</span></td></tr>
           </tbody>
         </table>
@@ -1187,7 +1155,7 @@
         <p>成立時，kernel 讓 curr 不再受 <code>RUN_TO_PARITY</code> 保護，立刻重新挑選。第一個條件說明了為什麼 audio 一定要宣告 slice：slice 和 cc 一樣是 0.75ms 的話，這條規則根本不會啟動。</p>
 
         <h2>第二關：帶著負的 lag 醒來</h2>
-        <p>第二個條件「<span class="tex">p</span> eligible」才是真正卡住的地方。audio 每次跑 0.31ms，這段時間三個 nice 0 的 task 照 GPS 各應得三分之一，所以 audio 的 lag 下降</p>
+        <p>卡住 audio 的是第二個條件「<span class="tex">p</span> eligible」。audio 每次跑 0.31ms，這段時間三個 nice 0 的 task 照 GPS 各應得三分之一，所以 audio 的 lag 下降</p>
         <div class="tex-block">\Delta\text{lag} = -\,0.31 \times \Bigl(1 - \frac{1}{3}\Bigr) \approx -0.21\ \text{ms}</div>
         <p>它帶著 −0.21ms 去睡。v6.6 的 <code>PLACE_LAG</code>（<a class="chref" data-ref="eevdf"></a>）把這筆帳存起來，醒來原樣放回 <span class="tex">V</span> 的右邊，audio 不 eligible，slice 再短也選不到它。它只能排隊，看著別人跑，lag 以 <span class="tex">w_i / W = 1/3</span> 的速度爬回 0：</p>
         <div class="tex-block">t_{\text{wait}} = \frac{|\text{lag}|}{w_i / W} = \frac{0.21}{1/3} \approx 0.62\ \text{ms}</div>
@@ -1201,15 +1169,15 @@
 
         <h2>代價：睡著時還的債，是誰付的</h2>
         <p>三樣都有時，audio 拿到 <span data-sim="latency eevdf-v6.12-slice audio.share">6.15%</span> 的 CPU，正好是它每個週期的全部需求 <span class="tex">0.31 / (0.31 + 4.73)</span>，比公平的份 <span data-sim="latency gps audio.share">5.49%</span> 多；多出來的來自 cc1、cc2，各少約 0.3 個百分點。</p>
-        <p>原因在於「睡著時還債」只是帳面上的。audio 留在 runqueue 上的那段時間，CPU 照樣全給 cc1、cc2 跑，它們並沒有因此多拿到什麼，只是 audio 的帳被改成了 0。用<a class="chref" data-ref="lag"></a>的 GPS（睡覺時 lag 不動）來看，audio 每個週期都被免掉約 0.21ms 的欠帳，模擬頁的 lag 圖上，它的線會一路往下。</p>
+        <p>因為「睡著時還債」只是帳面上的。audio 留在 runqueue 上的那段時間，CPU 照樣全給 cc1、cc2 跑，它們並沒有因此多拿到什麼，只是 audio 的帳被改成了 0。用<a class="chref" data-ref="lag"></a>的 GPS（睡覺時 lag 不動）來看，audio 每個週期都被免掉約 0.21ms 的欠帳，模擬頁的 lag 圖上，它的線會一路往下。</p>
         <p>這和 CFS 的喚醒補償（<a class="chref" data-ref="cfs"></a>）結果相近，CFS 下 audio 也拿到 <span data-sim="latency cfs-v2.6.24 audio.share">6.06%</span>，差別在規則。CFS 不管睡前的帳，醒來一律往左放一段；v6.12 只原諒負的 lag，而且是在 task 真正睡著、別人用得到 CPU 的時候才原諒。延遲靠 task 自己宣告的 slice 換到，不再靠 CPU scheduler 猜。<a class="chref" data-ref="tradeoff"></a>會把這幾種做法放在一起，看延遲、公平、切換次數之間的取捨。<a href="#/sim/latency">到模擬頁看情境 4 →</a></p>
         <details class="deep">
           <summary>深入：被延後的 task 還在拉 V</summary>
-          <p><code>sched_delayed</code> 的 task 仍然在樹上，它的權重也還算在 <span class="tex">W</span> 和 <span class="tex">V</span> 的加權平均裡。audio 延後離開的那 0.62ms，<span class="tex">V</span> 以 <span class="tex">1024 / 3072</span> 的速度前進，而不是只剩兩個 cc 時的 <span class="tex">1024 / 2048</span>，這正是 audio 的 lag 能以 1/3 的速度爬回 0 的原因。換句話說，它「還債」的速度，是照它仍在競爭時算的。</p>
+          <p><code>sched_delayed</code> 的 task 仍然在樹上，它的權重也還算在 <span class="tex">W</span> 和 <span class="tex">V</span> 的加權平均裡。audio 延後離開的那 0.62ms，<span class="tex">V</span> 以 <span class="tex">1024 / 3072</span> 的速度前進，而不是只剩兩個 cc 時的 <span class="tex">1024 / 2048</span>，所以 audio 的 lag 能以 1/3 的速度爬回 0。</p>
           <p>v6.12 還修正了 fork 的放置：v6.6 的 <code>PLACE_DEADLINE_INITIAL</code> 想讓新 task 從半個 slice 開始，卻被之後的 <code>activate_task()</code> 再放一次而蓋掉；v6.12 讓 fork 的那次放置帶上 <code>ENQUEUE_INITIAL</code>，半個 slice 才真的生效。</p>
         </details>
         <template lang="en">
-        <p><a class="chref" data-ref="eevdf"></a> ended with two problems: in v6.6 every task has the same slice, so deadlines cannot be spread apart; and a task that goes to sleep right after running a stretch wakes up with negative lag. v6.12 (November 2024) tackles the first one: a task can set its own slice through the <code>sched_attr.sched_runtime</code> field of <code>sched_setattr()</code> (<code>custom_slice</code>), which the kernel clamps to between 0.1ms and 100ms. The deadline formula is unchanged, except that <span class="tex">\text{slice}_i</span> can now differ from task to task:</p>
+        <p><a class="chref" data-ref="eevdf"></a> ended by noting that every task in v6.6 has the same slice. v6.12 (November 2024) lets a task set its own slice through the <code>sched_attr.sched_runtime</code> field of <code>sched_setattr()</code> (<code>custom_slice</code>), between 0.1ms and 100ms. The deadline formula is unchanged; each task's <span class="tex">\text{slice}_i</span> can simply differ:</p>
         <div class="tex-block">d_i = v_i + \text{slice}_i \times \frac{1024}{w_i}</div>
         <p>Take the "latency vs. fairness" scenario on the Simulate page: audio wakes every 5ms, runs 0.31ms, goes back to sleep, and asks for a 0.3ms slice; cc1 and cc2 are compile tasks that always have work to do and use the default 0.75ms. All three are nice 0. When audio and a cc both stand at <span class="tex">V</span>, audio's deadline is <span class="tex">V + 0.3</span> and cc's is <span class="tex">V + 0.75</span>, so by the picking rule of <a class="chref" data-ref="eevdf"></a>, audio should run first.</p>
         <p>Yet in the simulator, adding custom slices alone leaves audio's latency completely unchanged. The two other things v6.12 added at the same time are both indispensable:</p>
@@ -1217,9 +1185,7 @@
           <thead><tr><th>Scenario 4, 2 s</th><th>audio's mean wakeup latency</th><th>p99</th><th>audio's CPU share (fair share <span data-sim="latency gps audio.share">5.49%</span>)</th></tr></thead>
           <tbody>
             <tr><td>v6.6</td><td><span data-sim="latency eevdf-v6.6 audio.lat">623 µs</span></td><td><span data-sim="latency eevdf-v6.6 audio.p99">960 µs</span></td><td><span data-sim="latency eevdf-v6.6 audio.share">5.49%</span></td></tr>
-            <tr><td>v6.12, audio asks for no slice</td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.lat">620 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.p99">960 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.share">5.49%</span></td></tr>
-            <tr><td>v6.12, 0.3ms slice, <code>PREEMPT_SHORT</code> off</td><td><span data-sim="latency eevdf-v6.12-slice -PREEMPT_SHORT audio.lat">620 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -PREEMPT_SHORT audio.p99">960 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -PREEMPT_SHORT audio.share">5.49%</span></td></tr>
-            <tr><td>v6.12, 0.3ms slice, <code>DELAY_DEQUEUE</code> off</td><td><span data-sim="latency eevdf-v6.12-slice -DELAY_DEQUEUE audio.lat">620 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -DELAY_DEQUEUE audio.p99">960 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -DELAY_DEQUEUE audio.share">5.49%</span></td></tr>
+            <tr><td>v6.12, missing any one of custom slice, <code>PREEMPT_SHORT</code>, <code>DELAY_DEQUEUE</code></td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.lat">620 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.p99">960 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice -custom_slice audio.share">5.49%</span></td></tr>
             <tr class="picked"><td>v6.12, all three</td><td><span data-sim="latency eevdf-v6.12-slice audio.lat">3 µs</span></td><td><span data-sim="latency eevdf-v6.12-slice audio.p99">0</span></td><td><span data-sim="latency eevdf-v6.12-slice audio.share">6.15%</span></td></tr>
           </tbody>
         </table>
@@ -1250,15 +1216,14 @@
         <p>The result is close to that of the CFS wakeup bonus (<a class="chref" data-ref="cfs"></a>), under which audio also gets <span data-sim="latency cfs-v2.6.24 audio.share">6.06%</span>; the difference is in the rule. CFS ignores the books from before the sleep and always places a waking task some way to the left; v6.12 forgives only negative lag, and only while the task is really asleep and the others can use the CPU. Latency is bought with the slice the task declares itself, not with the CPU scheduler's guesses. <a class="chref" data-ref="tradeoff"></a> puts these approaches side by side to look at the trade-off between latency, fairness and the number of switches. <a href="#/sim/latency">See scenario 4 on the Simulate page →</a></p>
         <details class="deep">
           <summary>Deeper: a delayed task still pulls on V</summary>
-          <p>A <code>sched_delayed</code> task is still in the tree, and its weight still counts in <span class="tex">W</span> and in the weighted average <span class="tex">V</span>. During the 0.62ms audio's departure is delayed, <span class="tex">V</span> advances at <span class="tex">1024 / 3072</span> rather than the <span class="tex">1024 / 2048</span> it would with only the two cc tasks, and that is exactly why audio's lag can climb back to 0 at rate 1/3. In other words, the rate at which it "pays off its debt" is the one it would have if it were still competing.</p>
+          <p>A <code>sched_delayed</code> task is still in the tree, and its weight still counts in <span class="tex">W</span> and in the weighted average <span class="tex">V</span>. During the 0.62ms audio's departure is delayed, <span class="tex">V</span> advances at <span class="tex">1024 / 3072</span> rather than the <span class="tex">1024 / 2048</span> it would with only the two cc tasks, which is why audio's lag climbs back to 0 at rate 1/3.</p>
           <p>v6.12 also fixed the placement at fork: v6.6's <code>PLACE_DEADLINE_INITIAL</code> meant to start a new task at half a slice, but was overwritten when the later <code>activate_task()</code> placed it again. v6.12 passes <code>ENQUEUE_INITIAL</code> with the placement at fork, so the half slice actually takes effect.</p>
         </details>
         </template>
       </article>
 
       <article class="card explain chapter" data-ch="tradeoff" data-title="延遲與吞吐量的取捨" data-q="切換得越勤，就越好嗎？" data-title-en="The latency–throughput trade-off" data-q-en="Is switching more often always better?">
-        <p>評估 CPU scheduler 的指標很多（CPU 使用率、throughput、turnaround time、waiting time、response time），它們無法同時做到最好，其中最常見的拉扯是 response time 和 throughput。本站量的「喚醒延遲」，也就是 task 醒來到真正開始執行的時間，屬於 response time。</p>
-        <p>拉扯的來源是 context switch 的成本。每次換人，kernel 要保存與載入暫存器、執行一次排程邏輯，這是直接成本；更大的往往是間接成本：新上來的 task 要用的資料不在 cache 裡，TLB 也要重新填，前一小段時間會跑得比較慢。以 Round Robin 為例，設 time slice 是 <span class="tex">q</span>，每次切換的成本是 <span class="tex">c</span>，<span class="tex">n</span> 個 task 輪流執行：</p>
+        <p>評估 CPU scheduler 時最常碰到的拉扯，是延遲和吞吐量。本站量的延遲是喚醒延遲，也就是 task 醒來到真正開始執行的時間。拉扯來自 context switch 的成本：每次換人，kernel 要保存、載入暫存器，跑一次排程邏輯；更貴的往往是間接成本，新上來的 task 要用的資料不在 cache 裡，TLB 也得重新填，剛開始那一小段會跑得比較慢。以 Round Robin 為例，設 time slice 是 <span class="tex">q</span>，每次切換的成本是 <span class="tex">c</span>，<span class="tex">n</span> 個 task 輪流執行：</p>
         <div class="tex-block">\text{用在工作上的比例} = \frac{q}{q + c}, \qquad \text{醒來後最久要等} \approx (n - 1)(q + c)</div>
         <p><span class="tex">q</span> 越小，醒來的 task 越快輪到，但切換越頻繁，花在 <span class="tex">c</span> 上的比例越高；<span class="tex">q</span> 越大則相反。假設 <span class="tex">c = 5\,\mu\text{s}</span>、<span class="tex">n = 3</span>（<span class="tex">c</span> 只是為了看出量級的假設值，實際的間接成本依工作負載差很多）：</p>
         <table class="mini eq-ex">
@@ -1280,19 +1245,13 @@
           </tbody>
         </table>
         <ul>
-          <li>CFS 的 cc 一次跑一整段 <code>sched_slice()</code>（約 6.7ms），切換最少；audio 靠喚醒補償插隊，延遲也很低。代價在最後一欄：audio 拿到 <span data-sim="latency cfs-v2.6.24 audio.share">6.06%</span>，比公平的份多。CFS 是用公平換到延遲和吞吐量兩邊兼顧。</li>
-          <li>EEVDF v6.6 的 slice 縮成 0.75ms，切換次數是 CFS 的兩倍多，audio 卻還要等 600 多 µs，因為大家的 slice 一樣，audio 的 deadline 不會比較早。所有 task 都付了切換的成本，卻沒有換到 audio 要的延遲；好處是 audio 剛好拿到公平的份。</li>
-          <li>v6.12 讓 audio 自己宣告 0.3ms 的 slice，延遲降到幾乎為 0，切換再多一些。audio 的比例高於公平的份，原因在<a class="chref" data-ref="slice"></a>的最後一節，下面的深入再從 GPS 的角度看一次。</li>
+          <li>CFS 的 cc 一次跑一整段 <code>sched_slice()</code>（約 6.7ms），切換最少；audio 又靠喚醒補償插隊，延遲也低。代價是 audio 多拿了，<span data-sim="latency cfs-v2.6.24 audio.share">6.06%</span> 超過公平的份。</li>
+          <li>EEVDF v6.6 的 slice 縮成 0.75ms，切換次數是 CFS 的兩倍多，audio 卻還是要等 600 多 µs。大家都付了切換的成本，audio 要的延遲卻沒換到，換到的是公平。</li>
+          <li>v6.12 讓 audio 宣告 0.3ms 的 slice，延遲幾乎歸零，切換再多一些。audio 為什麼多拿，見<a class="chref" data-ref="slice"></a>最後一節。</li>
         </ul>
-        <details class="deep">
-          <summary>深入：sleep 時 lag 怎麼算，為什麼 CFS 和 v6.12 的 audio 多拿</summary>
-          <p><a class="chref" data-ref="lag"></a>的 GPS 在 task sleep 時不分 CPU 給它，lag 停在睡前的值，醒來接著算；照這個算法，睡覺不會讓欠帳消失。v6.6 也是這樣做的，睡前把 lag 存進 <code>vlag</code>，醒來放回去。</p>
-          <p>CFS 和 v6.12 在這裡和 GPS 不一樣。CFS 讓剛醒的 task 從 <code>min_vruntime − sched_latency</code> 開始，等於每次醒來都送它一段時間。v6.12 的 <code>DELAY_DEQUEUE</code> 讓 lag 為負的 task 睡著後還留在 runqueue 上，慢慢把負的 lag 還掉，醒來時 lag 大約是 0。從「睡覺時 lag 不變」的角度看，這兩種都等於把欠帳免了，所以圖上它們的 audio、editor 會一路往下。如果改成「睡覺就把負的 lag 清掉」，v6.12 看起來會是公平的。論文對帶著 lag 離開的 task 有幾種處理方式，見<a class="chref" data-ref="eevdf"></a>的深入「論文的演算法和 kernel 差在哪」。</p>
-        </details>
-        <p class="fine">模擬器不計 context switch 的成本，切換是瞬間完成的，所以 CPU 比例不會因為切換變多而下降。看模擬結果時，請把 context switch 次數當作吞吐量成本的指標；CPU 比例反映的是公平，不是吞吐量。</p>
+        <p class="fine">模擬器不計 context switch 的成本，切換再多，CPU 比例也不會下降。所以 CPU 比例只反映公平，吞吐量的代價要看 context switch 次數。</p>
         <template lang="en">
-        <p>There are many metrics for judging a CPU scheduler (CPU utilization, throughput, turnaround time, waiting time, response time), and they cannot all be optimal at once. The most common tension is between response time and throughput. The "wakeup latency" measured on this site, the time from a task waking up to actually starting to run, is a form of response time.</p>
-        <p>The tension comes from the cost of a context switch. Each switch makes the kernel save and load registers and run the scheduling logic once; that is the direct cost. The indirect cost is often larger: the data the incoming task needs is not in the cache, the TLB has to be refilled, and the task runs more slowly for a short while. Take Round Robin with a time slice of <span class="tex">q</span>, a switching cost of <span class="tex">c</span>, and <span class="tex">n</span> tasks taking turns:</p>
+        <p>The tension you meet most often when judging a CPU scheduler is between latency and throughput. The latency measured on this site is wakeup latency, the time from a task waking up to actually starting to run. The tension comes from the cost of a context switch: each switch makes the kernel save and load registers and run the scheduling logic once, and the indirect cost is often larger, since the data the incoming task needs is not in the cache and the TLB has to be refilled, so it runs more slowly for a short while. Take Round Robin with a time slice of <span class="tex">q</span>, a switching cost of <span class="tex">c</span>, and <span class="tex">n</span> tasks taking turns:</p>
         <div class="tex-block">\text{fraction spent on work} = \frac{q}{q + c}, \qquad \text{longest wait after waking} \approx (n - 1)(q + c)</div>
         <p>The smaller <span class="tex">q</span>, the sooner a woken task gets its turn, but the more often tasks switch and the larger the fraction spent on <span class="tex">c</span>; a larger <span class="tex">q</span> does the opposite. Suppose <span class="tex">c = 5\,\mu\text{s}</span> and <span class="tex">n = 3</span> (<span class="tex">c</span> is an assumed value just to show the orders of magnitude; real indirect costs vary a lot with the workload):</p>
         <table class="mini eq-ex">
@@ -1314,21 +1273,16 @@
           </tbody>
         </table>
         <ul>
-          <li>Under CFS, cc runs a whole <code>sched_slice()</code> (about 6.7ms) at a time, so there are the fewest switches, and audio jumps the queue thanks to the wakeup bonus, so its latency is low too. The price is in the last column: audio gets <span data-sim="latency cfs-v2.6.24 audio.share">6.06%</span>, more than its fair share. CFS trades fairness for getting both latency and throughput.</li>
-          <li>EEVDF v6.6 shrinks the slice to 0.75ms, so it switches more than twice as often as CFS, yet audio still waits over 600µs, because everyone's slice is the same and audio's deadline is no earlier. Every task pays the cost of switching without buying the latency audio wants; the upside is that audio gets exactly its fair share.</li>
-          <li>v6.12 lets audio declare a 0.3ms slice itself, bringing latency down to almost 0 at the cost of a few more switches. Why audio's share exceeds its fair share is explained in the last section of <a class="chref" data-ref="slice"></a>; the deeper section below looks at it once more from the GPS point of view.</li>
+          <li>Under CFS, cc runs a whole <code>sched_slice()</code> (about 6.7ms) at a time, so there are the fewest switches, and audio jumps the queue thanks to the wakeup bonus, so its latency is low too. The price is that audio takes extra: <span data-sim="latency cfs-v2.6.24 audio.share">6.06%</span>, above its fair share.</li>
+          <li>EEVDF v6.6 shrinks the slice to 0.75ms and switches more than twice as often as CFS, yet audio still waits over 600µs. Everyone pays for the switching, but what it buys is fairness, not the latency audio wants.</li>
+          <li>v6.12 lets audio declare a 0.3ms slice, bringing latency down to almost 0 with a few more switches. Why audio takes extra is covered in the last section of <a class="chref" data-ref="slice"></a>.</li>
         </ul>
-        <details class="deep">
-          <summary>Deeper: how lag is counted during sleep, and why audio takes extra under CFS and v6.12</summary>
-          <p>The GPS of <a class="chref" data-ref="lag"></a> gives a sleeping task no CPU, so its lag stays at its value from before the sleep and continues from there on waking; counted this way, sleeping does not make a debt disappear. v6.6 does the same: it saves the lag in <code>vlag</code> before the task sleeps and puts it back on waking.</p>
-          <p>CFS and v6.12 differ from GPS here. CFS starts a freshly woken task from <code>min_vruntime − sched_latency</code>, which amounts to giving it a chunk of time every time it wakes. v6.12's <code>DELAY_DEQUEUE</code> keeps a task with negative lag on the runqueue after it falls asleep, slowly paying off the negative lag, so it wakes up with lag around 0. From the "lag frozen during sleep" point of view, both amount to writing off the debt, which is why audio and editor keep going down in their charts. If the rule were instead "clear negative lag on sleep", v6.12 would look fair. The paper has several ways of handling a task that leaves with lag; see the deeper section "how the paper's algorithm differs from the kernel" in <a class="chref" data-ref="eevdf"></a>.</p>
-        </details>
-        <p class="fine">The simulator does not charge for context switches: a switch is instantaneous, so the CPU shares do not drop as switches increase. When reading simulation results, treat the number of context switches as the indicator of throughput cost; the CPU share reflects fairness, not throughput.</p>
+        <p class="fine">The simulator does not charge for context switches, so however many there are, the CPU shares do not drop. The CPU share therefore reflects only fairness; for the throughput cost, look at the number of context switches.</p>
         </template>
       </article>
 
       <article class="card explain chapter" data-ch="recap" data-title="回顧：各代怎麼回答公平與延遲" data-q="同一個問題，各代的答案差在哪？" data-title-en="Recap: how each generation answers fairness and latency" data-q-en="Same question, so how do the answers differ?">
-        <p><a class="chref" data-ref="problem"></a>開頭的問題是：只有一顆 CPU，該讓誰先執行？拆開來其實是兩個問題，長期下來每個 task 該分到多少（公平），以及醒來之後多快輪到它（延遲）。這一章把各代的答案放在一起看。</p>
+        <p><a class="chref" data-ref="problem"></a>開頭的問題是：只有一顆 CPU，該讓誰先執行？拆開來其實是兩個問題，長期下來每個 task 該分到多少（公平），以及醒來之後多快輪到它（延遲）。</p>
 
         <h2>挑選規則，一行就寫得完</h2>
         <p>每一代挑下一個 task 的規則都很短，差別在比的是什麼：</p>
@@ -1339,27 +1293,27 @@
         <table class="mini eq-ex wrap">
           <thead><tr><th></th><th>怎麼知道誰在意延遲</th><th>給它什麼</th><th>本站量到的代價</th></tr></thead>
           <tbody>
-            <tr><td>O(n) 2.4</td><td>不分辨。睡著時遇到重算的 task，沒用完的 counter 保留一半</td><td>goodness 較高，醒來能插隊</td><td>每次挑選都要走過整條 runqueue（<a class="chref" data-ref="o1"></a>）</td></tr>
+            <tr><td>O(n) 2.4</td><td>不分辨</td><td>常睡的 task 剩下的 counter 多，goodness 較高，醒來能插隊</td><td>每次挑選都要走過整條 runqueue（<a class="chref" data-ref="o1"></a>）</td></tr>
             <tr><td>O(1) 2.6.0</td><td>猜：<code>sleep_avg</code> 越高越像 interactive</td><td>優先權最多 +5，時間片用完還能留在這一輪</td><td>跑 2.3ms 睡 0.83ms 的 cheat 拿走 <span data-sim="cheat o1-v2.6.0 cheat.share">67.0%</span>，公平的份是 <span data-sim="cheat gps cheat.share">29.8%</span></td></tr>
             <tr><td>CFS v2.6.24</td><td>不分辨，每個醒來的 task 都補</td><td>放在 <code>min_vruntime</code> − <code>sched_latency</code>，通常能立刻搶占</td><td>audio 拿 <span data-sim="latency cfs-v2.6.24 audio.share">6.06%</span>，比公平的份 <span data-sim="latency gps audio.share">5.49%</span> 多；lag 沒有上界</td></tr>
             <tr><td>EEVDF v6.6</td><td>不分辨，也不補，照 lag 的帳放回去</td><td>lag ≥ 0 才 eligible；所有 task 的 slice 都一樣</td><td>audio 醒來平均等 <span data-sim="latency eevdf-v6.6 audio.lat">623µs</span></td></tr>
             <tr class="picked"><td>EEVDF v6.12</td><td>task 自己說：用 <code>sched_attr</code> 宣告 slice</td><td>短 slice 的 deadline 早，再加上 <code>PREEMPT_SHORT</code>、<code>DELAY_DEQUEUE</code></td><td>audio 等 <span data-sim="latency eevdf-v6.12-slice audio.lat">3µs</span>，拿 <span data-sim="latency eevdf-v6.12-slice audio.share">6.15%</span>：睡著時的負 lag 被原諒</td></tr>
           </tbody>
         </table>
-        <p>從上往下看，CPU scheduler 越來越不靠猜測來認識 task。O(1) 的問題不在猜得不夠準，而是只要從行為去猜，就有人能照著規則演出來（<a class="chref" data-ref="why-o1"></a>）。CFS 乾脆不猜，每個醒來的 task 都補一樣多，公平因此打了折扣。EEVDF 先把帳算清楚，再讓 task 自己把需求說出來。代價是應用程式得配合：沒有呼叫 <code>sched_setattr()</code> 的 editor，在 v6.12 下平均還是要等 <span data-sim="interactive eevdf-v6.12-slice editor.lat">719µs</span>，和 v6.6 的 <span data-sim="interactive eevdf-v6.6 editor.lat">660µs</span> 差不多（<a href="#/sim/interactive">情境 2</a>）。</p>
+        <p>從上往下看，CPU scheduler 越來越不靠猜測來認識 task。O(1) 的麻煩不只是猜不準：只要是從行為猜，就有人能照著規則演給它看（<a class="chref" data-ref="why-o1"></a>）。CFS 乾脆不猜，每個醒來的 task 都補一樣多，公平因此打了折扣。EEVDF 先把帳算清楚，再讓 task 自己把需求說出來。代價是應用程式得配合：沒有呼叫 <code>sched_setattr()</code> 的 editor，在 v6.12 下平均還是要等 <span data-sim="interactive eevdf-v6.12-slice editor.lat">719µs</span>，和 v6.6 的 <span data-sim="interactive eevdf-v6.6 editor.lat">660µs</span> 差不多（<a href="#/sim/interactive">情境 2</a>）。</p>
 
         <h2>理論和實作的距離</h2>
         <p>每一代都可以拿 GPS 量一次離公平有多遠（<a class="chref" data-ref="lag"></a>）。O(n) 和 O(1) 本來就不是照比例分享設計的，在 O(1) 下 nice 差一級的效果，會隨起點的 nice 而變（<a class="chref" data-ref="why-o1"></a>）。CFS 長期的比例很準，但一次跑一整段 <code>sched_slice()</code>，短時間內 lag 擺得大，喚醒補償還讓 interactive task 的 lag 沒有上界。EEVDF 有論文證明的上下界，但 kernel 的實作和論文之間仍有距離：tick 讓 0.75ms 的 slice 變成 1ms、lag 被截斷、重新加入時刻意保留整筆 lag（<a class="chref" data-ref="eevdf"></a>的深入）。</p>
-        <p>這些距離多半是工程上的取捨，不是錯誤。<code>HRTICK</code> 預設關閉，只在 tick 檢查 slice，省下高精度計時器的成本；截斷 lag，是不讓睡了很久的 task 帶著極端的帳回來；保留整筆 lag，則是不想讓帳越算越少。<a class="chref" data-ref="tradeoff"></a>的延遲與吞吐量，也是同一類取捨。</p>
+        <p>這些落差多半是刻意的取捨。<code>HRTICK</code> 預設關閉，只在 tick 檢查 slice，省下高精度計時器的成本；截斷 lag，是不讓睡了很久的 task 帶著極端的帳回來；保留整筆 lag，則是不想讓帳越算越少。<a class="chref" data-ref="tradeoff"></a>的延遲與吞吐量，也是同一類取捨。</p>
 
         <h2>之後：sched_ext</h2>
-        <p>v6.12 同時合併了 sched_ext（extensible scheduler class）。它不是另一個演算法，而是一個介面：使用者用 BPF 寫一組 callback，實作 <code>struct sched_ext_ops</code>，在系統執行中載入，就能接手 <code>SCHED_NORMAL</code>、<code>SCHED_BATCH</code>、<code>SCHED_IDLE</code> 與 <code>SCHED_EXT</code> 的 task；設了 <code>SCX_OPS_SWITCH_PARTIAL</code> 時只接手 <code>SCHED_EXT</code> 的。唯一必填的欄位是 <code>ops.name</code>，其他 callback 都可以省略。</p>
+        <p>v6.12 同時合併了 sched_ext（extensible scheduler class）。sched_ext 本身不帶排程演算法，它提供一個介面：使用者用 BPF 寫一組 callback，實作 <code>struct sched_ext_ops</code>，在系統執行中載入，就能接手 <code>SCHED_NORMAL</code>、<code>SCHED_BATCH</code>、<code>SCHED_IDLE</code> 與 <code>SCHED_EXT</code> 的 task；設了 <code>SCX_OPS_SWITCH_PARTIAL</code> 時只接手 <code>SCHED_EXT</code> 的。唯一必填的欄位是 <code>ops.name</code>，其他 callback 都可以省略。</p>
         <p>BPF 排程器和 kernel 之間用 dispatch queue（DSQ）溝通。每顆 CPU 有一個 local DSQ（<code>SCX_DSQ_LOCAL</code>），另外有一個全域的 <code>SCX_DSQ_GLOBAL</code>。task 醒來時先呼叫 <code>ops.select_cpu()</code> 挑 CPU，再呼叫 <code>ops.enqueue()</code>，BPF 程式可以直接把它放進某個 DSQ，也可以先留在自己的資料結構裡。CPU 要找下一個 task 時，先看自己的 local DSQ，再看 global DSQ，都空了才呼叫 <code>ops.dispatch()</code> 補貨。DSQ 預設是 FIFO，改用 <code>scx_bpf_dispatch_vtime()</code> 放進自訂的 DSQ，就成了照 vtime 排序的優先佇列，前面幾章的 vruntime 與 deadline 都能在 BPF 裡重新實作。</p>
         <p>為了不讓一個寫錯的 BPF 程式拖垮系統，kernel 留了退路：BPF 排程器出錯、有 runnable task 太久沒被排到（watchdog，<code>ops.timeout_ms</code> 沒設定時是 30 秒），或使用者按下 SysRq-S，都會中止 BPF 排程器，所有 task 回到內建的 fair class（文件裡仍稱為 CFS，v6.12 實際上是 EEVDF）。文件也寫明 sched_ext 提供給 BPF 的介面沒有穩定性保證，可能隨版本改變。</p>
         <p>演進走到這裡，問題從「哪一個演算法最好」變成「讓每個系統換上適合自己的演算法」。本站不實作 sched_ext：它的用武之地在多核、cgroup 與特定的 workload，正好是本站刻意略過的範圍。</p>
         <p class="fine">sched_ext 的出處：v6.12 的 <code>Documentation/scheduler/sched-ext.rst</code>，watchdog 的預設值見 <code>kernel/sched/ext.c</code> 的 <code>SCX_WATCHDOG_MAX_TIMEOUT</code>（30 × HZ）。</p>
         <template lang="en">
-        <p>The question at the start of <a class="chref" data-ref="problem"></a> was: with only one CPU, who should run first? Taken apart, it is really two questions: how much each task should get in the long run (fairness), and how soon it gets its turn after waking (latency). This chapter puts the answers of each generation side by side.</p>
+        <p>The question at the start of <a class="chref" data-ref="problem"></a> was: with only one CPU, who should run first? Taken apart, it is really two questions: how much each task should get in the long run (fairness), and how soon it gets its turn after waking (latency).</p>
 
         <h2>Picking rules fit on one line</h2>
         <p>Each generation's rule for picking the next task is short; what differs is what it compares:</p>
@@ -1370,7 +1324,7 @@
         <table class="mini eq-ex wrap">
           <thead><tr><th></th><th>How it knows who cares about latency</th><th>What it gives them</th><th>The price measured on this site</th></tr></thead>
           <tbody>
-            <tr><td>O(n) 2.4</td><td>It does not tell them apart. A task asleep during recalculation keeps half of its unused counter</td><td>Higher goodness, so it can jump the queue on waking</td><td>Every pick walks the whole runqueue (<a class="chref" data-ref="o1"></a>)</td></tr>
+            <tr><td>O(n) 2.4</td><td>It does not tell them apart</td><td>A task that sleeps a lot has more counter left, so its goodness is higher and it can jump the queue on waking</td><td>Every pick walks the whole runqueue (<a class="chref" data-ref="o1"></a>)</td></tr>
             <tr><td>O(1) 2.6.0</td><td>It guesses: the higher <code>sleep_avg</code>, the more interactive</td><td>Up to +5 priority, and staying in this round after the time slice runs out</td><td>cheat, running 2.3ms and sleeping 0.83ms, takes <span data-sim="cheat o1-v2.6.0 cheat.share">67.0%</span> against a fair share of <span data-sim="cheat gps cheat.share">29.8%</span></td></tr>
             <tr><td>CFS v2.6.24</td><td>It does not tell them apart; every waking task gets the bonus</td><td>Placed at <code>min_vruntime</code> − <code>sched_latency</code>, usually preempting right away</td><td>audio takes <span data-sim="latency cfs-v2.6.24 audio.share">6.06%</span>, more than its fair share of <span data-sim="latency gps audio.share">5.49%</span>; lag has no upper bound</td></tr>
             <tr><td>EEVDF v6.6</td><td>It does not tell them apart and gives no bonus; tasks are placed back by their lag</td><td>Eligible only with lag ≥ 0; every task has the same slice</td><td>audio waits <span data-sim="latency eevdf-v6.6 audio.lat">623µs</span> on average after waking</td></tr>
@@ -1381,10 +1335,10 @@
 
         <h2>The distance between theory and implementation</h2>
         <p>For every generation you can use GPS to measure how far it is from fair (<a class="chref" data-ref="lag"></a>). O(n) and O(1) were never designed for proportional sharing, and under O(1) the effect of one nice level depends on which nice value you start from (<a class="chref" data-ref="why-o1"></a>). CFS gets the long-run proportions very accurately, but it runs a whole <code>sched_slice()</code> at a time, so lag swings widely over short periods, and the wakeup bonus leaves the lag of interactive tasks unbounded. EEVDF has bounds proven in the paper, but the kernel implementation still differs from the paper: the tick turns a 0.75ms slice into 1ms, lag is truncated, and on rejoining the full lag is deliberately kept (the deeper sections of <a class="chref" data-ref="eevdf"></a>).</p>
-        <p>These distances are mostly engineering trade-offs, not mistakes. <code>HRTICK</code> is off by default and slices are only checked at the tick, saving the cost of a high-resolution timer; truncating lag keeps a task that slept a long time from coming back with extreme numbers on its books; keeping the full lag avoids the books shrinking over time. The latency versus throughput of <a class="chref" data-ref="tradeoff"></a> is the same kind of trade-off.</p>
+        <p>Most of these gaps are deliberate trade-offs. <code>HRTICK</code> is off by default and slices are only checked at the tick, saving the cost of a high-resolution timer; truncating lag keeps a task that slept a long time from coming back with extreme numbers on its books; keeping the full lag avoids the books shrinking over time. The latency versus throughput of <a class="chref" data-ref="tradeoff"></a> is the same kind of trade-off.</p>
 
         <h2>What comes next: sched_ext</h2>
-        <p>v6.12 also merged sched_ext (the extensible scheduler class). It is not another algorithm but an interface: users write a set of callbacks in BPF implementing <code>struct sched_ext_ops</code>, load it while the system is running, and it takes over tasks of <code>SCHED_NORMAL</code>, <code>SCHED_BATCH</code>, <code>SCHED_IDLE</code> and <code>SCHED_EXT</code>; with <code>SCX_OPS_SWITCH_PARTIAL</code> set it takes over only the <code>SCHED_EXT</code> ones. The only required field is <code>ops.name</code>; all other callbacks can be left out.</p>
+        <p>v6.12 also merged sched_ext (the extensible scheduler class). sched_ext carries no scheduling algorithm of its own; it provides an interface: users write a set of callbacks in BPF implementing <code>struct sched_ext_ops</code>, load it while the system is running, and it takes over tasks of <code>SCHED_NORMAL</code>, <code>SCHED_BATCH</code>, <code>SCHED_IDLE</code> and <code>SCHED_EXT</code>; with <code>SCX_OPS_SWITCH_PARTIAL</code> set it takes over only the <code>SCHED_EXT</code> ones. The only required field is <code>ops.name</code>; all other callbacks can be left out.</p>
         <p>The BPF scheduler and the kernel communicate through dispatch queues (DSQs). Each CPU has a local DSQ (<code>SCX_DSQ_LOCAL</code>), and there is also a global <code>SCX_DSQ_GLOBAL</code>. When a task wakes up, <code>ops.select_cpu()</code> is called first to choose a CPU, then <code>ops.enqueue()</code>; the BPF program can put the task straight into a DSQ, or keep it in its own data structures for now. When a CPU needs its next task, it looks at its local DSQ first, then the global DSQ, and only when both are empty calls <code>ops.dispatch()</code> to refill. DSQs are FIFO by default; putting tasks into a custom DSQ with <code>scx_bpf_dispatch_vtime()</code> turns it into a priority queue ordered by vtime, so the vruntime and deadlines of the earlier chapters can all be reimplemented in BPF.</p>
         <p>So that a buggy BPF program cannot bring the system down, the kernel keeps a way back: if the BPF scheduler hits an error, if a runnable task goes unscheduled for too long (the watchdog, 30 seconds when <code>ops.timeout_ms</code> is not set), or if the user presses SysRq-S, the BPF scheduler is aborted and all tasks return to the built-in fair class (still called CFS in the documentation, though in v6.12 it is actually EEVDF). The documentation also states that the interface sched_ext offers to BPF has no stability guarantees and may change between releases.</p>
         <p>At this point in the evolution, the question changes from "which algorithm is best" to "letting each system switch to the algorithm that suits it". This site does not implement sched_ext: where it shines is multiple cores, cgroups and specific workloads, exactly the range this site deliberately leaves out.</p>

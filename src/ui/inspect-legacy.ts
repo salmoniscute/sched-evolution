@@ -98,9 +98,9 @@ function explainO1(ctx: InspectCtx, idx: number): Explained {
       ),
     );
   } else if (e.cause === 'new') {
-    reason = tr(`新程式 ${nm(e.causePid)} 加入，`, `A new task, ${nm(e.causePid)}, joins; `);
+    reason = tr(`新 task ${nm(e.causePid)} 加入，`, `A new task, ${nm(e.causePid)}, joins; `);
     why.push(
-      tr(`新程式 ${nm(e.causePid)} 建立。`, `A new task, ${nm(e.causePid)}, is created. `) +
+      tr(`新 task ${nm(e.causePid)} 建立。`, `A new task, ${nm(e.causePid)}, is created. `) +
         (w
           ? tr(
               `時間片是 parent 剩下的一半（${tick(w.time_slice)}），sleep_avg 從 parent 繼承再打 95 折，得到 ${prioOf(w)}。`,
@@ -138,41 +138,41 @@ function explainO1(ctx: InspectCtx, idx: number): Explained {
     );
     if (p.array === 'expired') {
       reason = tr(
-        `${nm(p.pid)} 的時間片用完了，被排到下一輪（expired），要等這一輪的程式都用完時間片才輪得到它，`,
+        `${nm(p.pid)} 的時間片用完了，被排到下一輪（expired），要等這一輪的 task 都用完時間片才輪得到它，`,
         `${nm(p.pid)} has used up its time slice and moves to the next round (expired), where it waits until every task in this round has used up its slice; `,
       );
       const cause = !on('TASK_INTERACTIVE')
         ? tr('TASK_INTERACTIVE 關掉了，用完一律搬到 expired。', 'TASK_INTERACTIVE is off, so every task that runs out moves to expired.')
         : p.interactive && S.starving
           ? tr(
-              `它算互動型，但 expired 裡的 task 已經等太久（EXPIRED_STARVING），還是得去 expired。`,
+              `它算 interactive，但 expired 裡的 task 已經等太久（EXPIRED_STARVING），還是得去 expired。`,
               `It counts as interactive, but the tasks in expired have waited too long (EXPIRED_STARVING), so it still has to go to expired.`,
             )
           : tr(
-              `它的 prio ${p.prio} 沒有比 static_prio ${p.static_prio} 好 ${p.delta} 以上，不算互動型（TASK_INTERACTIVE），搬到 expired，要等 active 裡的 task 都用完才輪得到。`,
+              `它的 prio ${p.prio} 沒有比 static_prio ${p.static_prio} 好 ${p.delta} 以上，不算 interactive（TASK_INTERACTIVE），搬到 expired，要等 active 裡的 task 都用完才輪得到。`,
               `Its prio ${p.prio} is not at least ${p.delta} better than its static_prio ${p.static_prio}, so it is not interactive (TASK_INTERACTIVE); it moves to expired and waits until every task in active has used up its slice.`,
             );
       why.push(expiredNote + cause);
     } else if (p.time_slice === p.timeslice_full) {
       reason = tr(
-        `${nm(p.pid)} 的時間片用完了，但 CPU scheduler 認定它是互動型，讓它不必等下一輪，排到這一輪的隊伍尾端，`,
+        `${nm(p.pid)} 的時間片用完了，但 CPU scheduler 認定它是 interactive，讓它不必等下一輪，排到這一輪的隊伍尾端，`,
         `${nm(p.pid)} has used up its time slice, but the CPU scheduler considers it interactive, so instead of waiting for the next round it goes to the end of this round's queue; `,
       );
       why.push(
         expiredNote +
           tr(
-            `它的 prio ${p.prio} 比 static_prio ${p.static_prio} 好 ${p.delta} 以上，算互動型（TASK_INTERACTIVE），放回 active 的佇列尾端，不用去 expired 等。`,
+            `它的 prio ${p.prio} 比 static_prio ${p.static_prio} 好 ${p.delta} 以上，算 interactive（TASK_INTERACTIVE），放回 active 的佇列尾端，不用去 expired 等。`,
             `Its prio ${p.prio} is at least ${p.delta} better than its static_prio ${p.static_prio}, so it is interactive (TASK_INTERACTIVE) and goes back to the end of its queue in active instead of waiting in expired.`,
           ),
       );
     } else {
       reason = tr(
-        `${nm(p.pid)} 的時間片被切成幾小段，這一段跑完了，讓同優先權的程式先跑，`,
+        `${nm(p.pid)} 的時間片被切成幾小段，這一段跑完了，讓同優先權的 task 先跑，`,
         `${nm(p.pid)}'s time slice is cut into pieces and this piece is done, so tasks with the same priority go first; `,
       );
       why.push(
         tr(
-          `${nm(p.pid)} 算互動型，時間片有 ${full}，TIMESLICE_GRANULARITY 把它切成每 ${tick(p.gran)} 一段。` +
+          `${nm(p.pid)} 算 interactive，時間片有 ${full}，TIMESLICE_GRANULARITY 把它切成每 ${tick(p.gran)} 一段。` +
             `這一段跑完，排到同一個 prio（${p.prio}）佇列的尾端，讓同優先權的 task 輪流；剩下的 ${tick(p.time_slice)} 還是它的。`,
           `${nm(p.pid)} is interactive with a time slice of ${full}, which TIMESLICE_GRANULARITY cuts into pieces of ${tick(p.gran)}. ` +
             `With this piece done it goes to the end of the prio ${p.prio} queue so tasks with the same priority take turns; the remaining ${tick(p.time_slice)} are still its own.`,
@@ -196,8 +196,8 @@ function explainO1(ctx: InspectCtx, idx: number): Explained {
   }
   let choice: string;
   if (e.next === null) {
-    choice = tr('沒有程式想跑，CPU 閒著。', 'no task wants to run, so the CPU is idle.');
-    why.push(tr('沒有程式想跑，CPU 閒置。', 'No task wants to run; the CPU goes idle.'));
+    choice = tr('沒有 task 想跑，CPU 閒著。', 'no task wants to run, so the CPU is idle.');
+    why.push(tr('沒有 task 想跑，CPU 閒置。', 'No task wants to run; the CPU goes idle.'));
   } else if (!n) {
     choice = tr(`換 ${nm(e.next)}。`, `${nm(e.next)} runs next.`);
     why.push(tr(`選中 ${nm(e.next)}。`, `${nm(e.next)} is picked.`));
@@ -210,13 +210,13 @@ function explainO1(ctx: InspectCtx, idx: number): Explained {
       choice =
         e.prev === e.next
           ? tr(
-              `重新挑還是 ${nm(n.pid)}，在這一輪還有時間片的程式裡，它的優先權仍是最高的。`,
+              `重新挑還是 ${nm(n.pid)}，在這一輪還有時間片的 task 裡，它的優先權仍是最高的。`,
               `the new pick is still ${nm(n.pid)}: among the tasks with time slice left in this round, it still has the highest priority.`,
             )
           : swapped
-            ? tr(`這一輪的程式都用完時間片了，開始下一輪，換 ${nm(n.pid)}。`, `every task in this round has used up its slice, so the next round begins with ${nm(n.pid)}.`)
+            ? tr(`這一輪的 task 都用完時間片了，開始下一輪，換 ${nm(n.pid)}。`, `every task in this round has used up its slice, so the next round begins with ${nm(n.pid)}.`)
             : tr(
-                `換 ${nm(n.pid)}：在這一輪還有時間片的程式裡，它的優先權最高（prio ${n.prio}）。`,
+                `換 ${nm(n.pid)}：在這一輪還有時間片的 task 裡，它的優先權最高（prio ${n.prio}）。`,
                 `${nm(n.pid)} runs next: among the tasks with time slice left in this round, it has the highest priority (prio ${n.prio}).`,
               );
       const betterNames = joinList(better.map((x) => nm(x.pid)));
@@ -318,11 +318,11 @@ function o1Table(ctx: InspectCtx, S: O1Snapshot, x: Explained, e: SchedEvent): s
       return `<tr${r.pid === x.chosen ? ' class="chosen"' : ''}><td>${name}</td><td>${state(r)}</td><td>${r.array}</td><td>${r.prio}${tr(`（${r.static_prio}）`, ` (${r.static_prio})`)}</td><td>${sgn(r.bonus)}</td><td>${dur(r.sleep_avg)}</td><td>${tick(r.time_slice)} / ${tick(r.timeslice_full)}</td><td>${r.interactive ? tr('是', 'yes') : tr('否', 'no')}</td></tr>`;
     })
     .join('');
-  const head = `<th>${tr('程式', 'Task')}</th><th>${tr('狀態', 'State')}</th><th>${term(tr('陣列', 'array'), 'active')}</th><th>${tr('prio（static_prio）', 'prio (static_prio)')}</th><th>${term('bonus')}</th><th>${term('sleep_avg')}</th><th>${tr('時間片 剩下 / 全部', 'time slice left / full')}</th><th>${term(tr('互動型', 'interactive'), 'TASK_INTERACTIVE')}</th>`;
+  const head = `<th>${tr('task', 'Task')}</th><th>${tr('狀態', 'State')}</th><th>${term(tr('陣列', 'array'), 'active')}</th><th>${tr('prio（static_prio）', 'prio (static_prio)')}</th><th>${term('bonus')}</th><th>${term('sleep_avg')}</th><th>${tr('時間片 剩下 / 全部', 'time slice left / full')}</th><th>${term(tr('interactive', 'interactive'), 'TASK_INTERACTIVE')}</th>`;
   const asleep = ctx.names.filter((_, i) => !S.tasks.some((r) => r.pid === i + 1));
   const starve = S.expired_timestamp
     ? tr(
-        `排到下一輪（expired）的 task 從第 ${S.expired_timestamp} 個 tick（jiffies）開始等，等到第 ${S.expired_timestamp + S.starve_after} 個 tick 就算等太久（STARVATION_LIMIT × task 數），互動型的 task 用完時間片也不能再留在這一輪。`,
+        `排到下一輪（expired）的 task 從第 ${S.expired_timestamp} 個 tick（jiffies）開始等，等到第 ${S.expired_timestamp + S.starve_after} 個 tick 就算等太久（STARVATION_LIMIT × task 數），interactive 的 task 用完時間片也不能再留在這一輪。`,
         `Tasks in the next round (expired) have been waiting since tick ${S.expired_timestamp} (jiffies); at tick ${S.expired_timestamp + S.starve_after} they count as having waited too long (STARVATION_LIMIT × number of tasks), and interactive tasks that use up their slice can no longer stay in this round. `,
       )
     : '';
@@ -359,7 +359,7 @@ function explainOn(ctx: InspectCtx, idx: number): Explained {
       );
       if (w.counter === 0) {
         plain = tr(
-          `${nm(w.pid)} 醒來了，但它這一輪的時間片已經用完，要等所有程式都用完、一起重算才能再跑。`,
+          `${nm(w.pid)} 醒來了，但它這一輪的時間片已經用完，要等所有 task 都用完、一起重算才能再跑。`,
           `${nm(w.pid)} wakes up, but it has already used up its time slice for this round; it has to wait until everyone has used theirs up and all are recalculated together.`,
         );
         why.push(
@@ -399,10 +399,10 @@ function explainOn(ctx: InspectCtx, idx: number): Explained {
     );
   } else if (e.cause === 'new') {
     const w = t(e.causePid);
-    reason = tr(`新程式 ${nm(e.causePid)} 加入，`, `A new task, ${nm(e.causePid)}, joins; `);
+    reason = tr(`新 task ${nm(e.causePid)} 加入，`, `A new task, ${nm(e.causePid)}, joins; `);
     why.push(
       tr(
-        `新程式 ${nm(e.causePid)} 建立${w ? `，拿到 parent 一半的 counter（${w.counter}）` : ''}，wake_up_process() 把它加在 runqueue 最前面。CPU 閒著，直接重新排程。`,
+        `新 task ${nm(e.causePid)} 建立${w ? `，拿到 parent 一半的 counter（${w.counter}）` : ''}，wake_up_process() 把它加在 runqueue 最前面。CPU 閒著，直接重新排程。`,
         `A new task, ${nm(e.causePid)}, is created${w ? ` with half of the parent's counter (${w.counter})` : ''}; wake_up_process() puts it at the head of the runqueue. The CPU is idle, so it reschedules right away.`,
       ),
     );
@@ -461,7 +461,7 @@ function explainOn(ctx: InspectCtx, idx: number): Explained {
   let choice: string;
   const n = t(e.next);
   if (e.next === null) {
-    choice = tr('沒有程式想跑，CPU 閒著。', 'no task wants to run, so the CPU is idle.');
+    choice = tr('沒有 task 想跑，CPU 閒著。', 'no task wants to run, so the CPU is idle.');
     why.push(tr('runqueue 是空的，CPU 閒置。', 'The runqueue is empty; the CPU goes idle.'));
   } else if (!n) {
     choice = tr(`換 ${nm(e.next)}。`, `${nm(e.next)} runs next.`);
@@ -477,7 +477,7 @@ function explainOn(ctx: InspectCtx, idx: number): Explained {
       e.prev === e.next
         ? tr(`重新比一次，還是 ${nm(n.pid)} 的分數最高。`, `comparing again, ${nm(n.pid)} still has the highest score.`)
         : recalc
-          ? tr(`所有程式的時間片一起重發，換 ${nm(n.pid)}。`, `everyone's time slice is reissued at once, and ${nm(n.pid)} runs next.`)
+          ? tr(`所有 task 的時間片一起重發，換 ${nm(n.pid)}。`, `everyone's time slice is reissued at once, and ${nm(n.pid)} runs next.`)
           : tr(`換 ${nm(n.pid)}：它剩下的時間片加上 nice 的分數最高。`, `${nm(n.pid)} runs next: its remaining time slice plus nice gives the highest score.`);
     why.push(
       tr(
@@ -544,7 +544,7 @@ function onTable(ctx: InspectCtx, S: OnSnapshot, x: Explained, e: SchedEvent): s
       return `<tr${r.pid === x.chosen ? ' class="chosen"' : ''}><td>${name}</td><td>${state(r)}</td><td>${r.counter} / ${r.full}</td><td>${r.nice}</td><td>${r.goodness}</td><td>${r.pos + 1}</td></tr>`;
     })
     .join('');
-  const head = `<th>${tr('程式', 'Task')}</th><th>${tr('狀態', 'State')}</th><th>${term('counter')}${tr(' 剩下 / 滿', ' left / full')}</th><th>${term('nice')}</th><th>${term('goodness')}</th><th>${tr('串列位置', 'list position')}</th>`;
+  const head = `<th>${tr('task', 'Task')}</th><th>${tr('狀態', 'State')}</th><th>${term('counter')}${tr(' 剩下 / 滿', ' left / full')}</th><th>${term('nice')}</th><th>${term('goodness')}</th><th>${tr('串列位置', 'list position')}</th>`;
   const sleepers = S.sleepers.map((s) => `${esc(ctx.names[s.pid - 1] ?? '')}${tr(`（counter ${s.counter}）`, ` (counter ${s.counter})`)}`);
   const foot =
     (sleepers.length ? tr(`睡覺中、不在 runqueue 上：${joinList(sleepers)}。`, `Asleep, not on the runqueue: ${joinList(sleepers)}. `) : '') +

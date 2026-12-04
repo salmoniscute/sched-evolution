@@ -59,7 +59,7 @@ export function explainPaper(ctx: InspectCtx, idx: number): Explained {
     reason = tr(`${nm(e.causePid)} 去睡了，`, `${nm(e.causePid)} went to sleep; `);
     why.push(
       tr(
-        `${nm(e.causePid)} 去睡，離開競爭：照論文式 (18)，V 加上它離開時的 lag ÷ 剩下的總權重，它多拿或少拿的由其他程式按權重分攤。`,
+        `${nm(e.causePid)} 去睡，離開競爭：照論文式 (18)，V 加上它離開時的 lag ÷ 剩下的總權重，它多拿或少拿的由其他 task 按權重分攤。`,
         `${nm(e.causePid)} goes to sleep and leaves the competition: by Eq. (18) of the paper, V moves by its lag at leaving divided by the remaining total weight, so whatever it took too much or too little is shared by the others in proportion to their weights.`,
       ),
     );
@@ -102,7 +102,7 @@ export function explainPaper(ctx: InspectCtx, idx: number): Explained {
           ),
     );
   } else {
-    why.push(tr('沒有程式在競爭，CPU 閒置。', 'No task is competing, so the CPU goes idle.'));
+    why.push(tr('沒有 task 在競爭，CPU 閒置。', 'No task is competing, so the CPU goes idle.'));
   }
   if (notElig.length)
     why.push(
@@ -114,8 +114,8 @@ export function explainPaper(ctx: InspectCtx, idx: number): Explained {
 
   const choice = c
     ? e.prev === e.next
-      ? tr(`在有資格的程式裡，${nm(c.pid)} 的截止時間還是最早，繼續跑。`, `among the tasks allowed to run, ${nm(c.pid)} still has the earliest deadline and keeps running.`)
-      : tr(`在有資格的程式裡挑截止時間最早的 ${nm(c.pid)}。`, `among the tasks allowed to run, it picks ${nm(c.pid)}, which has the earliest deadline.`)
-    : tr('沒有程式要跑。', 'no task wants to run.');
+      ? tr(`在有資格的 task 裡，${nm(c.pid)} 的截止時間還是最早，繼續跑。`, `among the tasks allowed to run, ${nm(c.pid)} still has the earliest deadline and keeps running.`)
+      : tr(`在有資格的 task 裡挑截止時間最早的 ${nm(c.pid)}。`, `among the tasks allowed to run, it picks ${nm(c.pid)}, which has the earliest deadline.`)
+    : tr('沒有 task 要跑。', 'no task wants to run.');
   return { title, plain: reason + choice, why, rows, chosen: e.next };
 }
